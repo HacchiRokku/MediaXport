@@ -7,8 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const jobs = [
-  ['node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js', 'public/ffmpeg/ffmpeg-core.js'],
-  ['node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm', 'public/ffmpeg/ffmpeg-core.wasm'],
+  // Project516 core (full preset, single-thread): same createFFmpegCore ESM
+  // shape as @ffmpeg/core but built with libdav1d so AV1-in-WebM decodes.
+  // The official @ffmpeg/core 0.12.10 (ST and MT) has no AV1 software decoder.
+  ['node_modules/@project516/ffmpeg-wasm-core/dist/esm/ffmpeg-core.js', 'public/ffmpeg/ffmpeg-core.js'],
+  ['node_modules/@project516/ffmpeg-wasm-core/dist/esm/ffmpeg-core.wasm', 'public/ffmpeg/ffmpeg-core.wasm'],
   ['node_modules/@ffmpeg/ffmpeg/dist/esm/worker.js', 'public/ffmpeg/worker.js'],
   ['node_modules/@ffmpeg/ffmpeg/dist/esm/const.js', 'public/ffmpeg/const.js'],
   ['node_modules/@ffmpeg/ffmpeg/dist/esm/errors.js', 'public/ffmpeg/errors.js'],

@@ -60,7 +60,7 @@ export const tools: Tool[] = [
     from: 'GIF',
     to: 'MP4',
     accept: '.gif',
-    note: 'Engine (~48 MB) downloads on first use. Desktop recommended for big files.',
+    note: 'Engine (~40 MB) downloads on first use. Desktop recommended for big files.',
     run: (f, p) => convertMedia(f, 'gif', p),
   },
   {
