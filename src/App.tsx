@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react';
+import { Header } from './components/Header';
+import { LinkPanel } from './components/LinkPanel';
+import { ToolPanel, type SeedFile } from './components/ToolPanel';
+import { tools } from './tools';
+
+const SOURCE_URL = import.meta.env.VITE_SOURCE_URL as string | undefined;
+const YEAR = new Date().getFullYear();
+
+export default function App() {
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    const hash = window.location.hash.replace('#', '');
+    return tools.some((t) => t.id === hash) ? hash : tools[0].id;
+  });
+  const [seed, setSeed] = useState<(SeedFile & { toolId: string }) | null>(null);
+
+  useEffect(() => {
+    const onHash = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (tools.some((t) => t.id === hash)) setSelectedId(hash);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const selected = tools.find((t) => t.id === selectedId) ?? tools[0];
+
+  function selectTool(id: string, scroll = false) {
+    setSelectedId(id);
+    window.history.replaceState(null, '', `#${id}`);
+    if (scroll) document.getElementById('convert')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function handoff(file: File, toolId: string) {
+    setSeed({ file, toolId, nonce: Date.now() });
+    selectTool(toolId, true);
+  }
+
+  return (
+    <div id="top" className="min-h-screen bg-[#0a0a0a] font-mono text-zinc-200 antialiased">
+      <Header />
+
+      <main className="mx-auto max-w-6xl px-4">
+        <section className="border-b border-zinc-800 py-14 sm:py-20">
+          <p className="text-sm text-zinc-500">$ whoami</p>
+          <h1 className="mt-3 text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl">
+            Convert files.
+            <br />
+            On your device.
+          </h1>
+          <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400">
+            Images, video, Office documents and PostScript — converted locally in your browser.
+            No uploads, no accounts. Link downloads run through a small proxy (see Privacy);
+            everything else never leaves this tab.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3 text-sm">
+            <a href="#convert" className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200">
+              Start converting ↓
+            </a>
+            <a href="#tools" className="border border-zinc-700 px-5 py-2.5 text-zinc-200 hover:border-white">
+              Browse {tools.length} tools
+            </a>
+          </div>
+        </section>
+
+        <section id="tools" className="scroll-mt-20 py-10">
+          <h2 className="text-xl font-bold text-white">./tools</h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {tools.map((tool) => {
+              const active = tool.id === selected.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => selectTool(tool.id, true)}
+                  aria-pressed={active}
+                  className={`border p-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                    active
+                      ? 'border-white bg-zinc-900'
+                      : 'border-zinc-800 bg-zinc-950 hover:border-zinc-500'
+                  }`}
+                >
+                  <span className="flex items-center justify-between text-xs text-zinc-500">
+                    <span>{tool.category}</span>
+                    <span>
+                      {tool.from} → {tool.to}
+                    </span>
+                  </span>
+                  <span className="mt-2 block font-bold text-white">{tool.label}</span>
+                  <span className="mt-1 block text-sm leading-relaxed text-zinc-400">{tool.note}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section id="convert" className="scroll-mt-20 border-t border-zinc-800 py-10">
+          <h2 className="text-xl font-bold text-white">
+            ./{selected.id} <span className="font-normal text-zinc-500">— {selected.label}</span>
+          </h2>
+          <div className="mt-4">
+            {selected.link ? (
+              <LinkPanel onConvertFile={handoff} />
+            ) : (
+              <ToolPanel
+                key={selected.id}
+                tool={selected}
+                seed={seed?.toolId === selected.id ? seed : null}
+              />
+            )}
+          </div>
+        </section>
+
+        <section id="privacy" className="scroll-mt-20 border-t border-zinc-800 py-10">
+          <h2 className="text-xl font-bold text-white">./privacy</h2>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <div className="border border-zinc-800 bg-zinc-950 p-4">
+              <h3 className="font-bold text-white">Converters</h3>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                Converted on your device. Files are never uploaded — open DevTools → Network while
+                converting and you will see no requests carrying your file. Engines (FFmpeg,
+                Ghostscript, fonts) are self-hosted and download once, only when a tool needs them.
+              </p>
+            </div>
+            <div className="border border-zinc-800 bg-zinc-950 p-4">
+              <h3 className="font-bold text-white">Link downloads</h3>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                Fetched on our server and streamed to you — the hosting site and our proxy see the
+                request (IP, URL, time). We never store the file or log bodies. Social-media
+                extraction is not part of this version and may never ship.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-zinc-800">
+        <div
+          id="source"
+          className="mx-auto flex max-w-6xl scroll-mt-24 flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-zinc-500"
+        >
+          <p>
+            © {YEAR} mediaxport · OpenMono (OFL) · FFmpeg (GPL) · Ghostscript (AGPL)
+          </p>
+          <a
+            href={SOURCE_URL ?? '#source'}
+            title="Site source code (AGPL-3.0)"
+            className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 hover:text-white"
+          >
+            Source code (AGPL-3.0) ↗
+          </a>
+        </div>
+      </footer>
+    </div>
+  );
+}
