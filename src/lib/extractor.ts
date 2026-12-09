@@ -50,6 +50,12 @@ export const ERROR_MESSAGES: Record<string, string> = {
   disabled: 'Downloads are temporarily unavailable.',
   not_found: 'This download expired (files are kept for 30 minutes). Run it again.',
   internal: 'Server error. Try again.',
+  no_video_stream: 'This link only contains audio — there was no video to download.',
+  incompatible_codec: 'The source only offers VP9/AV1 video, which most MP4 players can\'t play. Try the original WebM or a different link.',
+  manifest_not_media: 'The source returned a streaming playlist (.m3u8), not a video file.',
+  empty_output: 'The extractor produced an empty file.',
+  output_not_media: 'The extractor produced a file that isn\'t playable media.',
+  transcode_failed: 'The source video couldn\'t be converted to a playable MP4.',
 };
 
 export function validateSiteUrl(raw: string, hosts: string[], siteLabel: string): string {

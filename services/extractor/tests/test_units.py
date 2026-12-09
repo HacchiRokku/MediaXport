@@ -94,3 +94,128 @@ def test_sanitize_filename():
     assert sanitize_filename("../../etc/passwd") == "passwd"
     assert sanitize_filename('a/b:c*d?"e<f>g|h.mp4') == "b_c_d__e_f_g_h.mp4"
     assert sanitize_filename("") == "download"
+
+
+def _info(streams, fmt):
+    return {"streams": streams, "format": {"format_name": fmt}}
+
+
+def test_classify_h264_aac():
+    from app.probe import classify
+    c = classify(_info([
+        {"codec_type": "video", "codec_name": "h264", "disposition": {}},
+        {"codec_type": "audio", "codec_name": "aac"},
+    ], "mov,mp4,m4a"))
+    assert c["has_video"] and c["has_audio"] and not c["is_image"]
+    assert c["vcodec"] == "h264" and c["acodec"] == "aac"
+
+
+def test_classify_vp9_opus():
+    from app.probe import classify
+    c = classify(_info([
+        {"codec_type": "video", "codec_name": "vp9", "disposition": {}},
+        {"codec_type": "audio", "codec_name": "opus"},
+    ], "matroska,webm"))
+    assert c["has_video"] and c["vcodec"] == "vp9" and c["acodec"] == "opus"
+
+
+def test_classify_jpeg_is_image_not_video():
+    from app.probe import classify
+    c = classify(_info([
+        {"codec_type": "video", "codec_name": "mjpeg", "disposition": {}},
+    ], "image2"))
+    assert c["is_image"] and not c["has_video"]
+
+
+def test_classify_mp3_cover_art_not_video():
+    from app.probe import classify
+    c = classify(_info([
+        {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
+        {"codec_type": "audio", "codec_name": "mp3"},
+    ], "mp3"))
+    assert not c["has_video"] and c["has_audio"] and not c["is_image"]
+
+
+def test_sniff_bytes():
+    from app.probe import sniff_bytes
+    assert sniff_bytes(b"#EXTM3U\n#EXTINF:10,\n") == "manifest"
+    assert sniff_bytes(b"<!DOCTYPE html><html>") == "html"
+    assert sniff_bytes(b"") == "empty"
+    assert sniff_bytes(b"\x00\x00\x00\x18ftypmp42") is None
+
+
+def test_youtube_args_prefers_h264_aac():
+    args = youtube_args("mp4", "https://youtu.be/x", None)
+    joined = " ".join(args)
+    assert "vcodec^=avc1" in joined
+    assert "acodec^=mp4a" in joined
+    assert "-S" in args
+    assert "mp4/mkv" in args
+    assert "--remux-video" not in args
+
+
+def test_finalize_rejects_audio_only_and_junk(tmp_path):
+    import asyncio as _asyncio
+    import shutil as _shutil
+    import subprocess as _sp
+    from types import SimpleNamespace
+
+    if not (_shutil.which("ffmpeg") and _shutil.which("ffprobe")):
+        pytest.skip("ffmpeg/ffprobe not available")
+    from app.extract import finalize
+
+    _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64:r=10",
+             "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.5",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+             str(tmp_path / "clip.mp4")], check=True)
+    _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440",
+             "-t", "0.5", "-c:a", "aac", str(tmp_path / "audioonly.mp4")], check=True)
+    (tmp_path / "zero.mp4").write_bytes(b"")
+    (tmp_path / "list.m3u8").write_text("#EXTM3U\n#EXTINF:10,\nseg.ts\n")
+    (tmp_path / "junk.part").write_bytes(b"partial")
+
+    job = SimpleNamespace(workdir=tmp_path, fmt="mp4")
+    kept = _asyncio.run(finalize(job))
+    assert [p.name for p, _c in kept] == ["clip.mp4"]
+    assert not (tmp_path / "audioonly.mp4").exists()
+    assert not (tmp_path / "list.m3u8").exists()
+
+    (tmp_path / "clip.mp4").unlink()
+    (tmp_path / "onlyaudio.mp4").write_bytes(b"")
+    _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440",
+             "-t", "0.5", "-c:a", "aac", str(tmp_path / "onlyaudio.mp4")], check=True)
+    with pytest.raises(ApiError) as e:
+        _asyncio.run(finalize(job))
+    assert e.value.code == "no_video_stream"
+
+
+def test_finalize_transcodes_vp9_webm_to_h264_mp4(tmp_path):
+    import asyncio as _asyncio
+    import shutil as _shutil
+    import subprocess as _sp
+    from types import SimpleNamespace
+
+    if not (_shutil.which("ffmpeg") and _shutil.which("ffprobe")):
+        pytest.skip("ffmpeg/ffprobe not available")
+    enc = _sp.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True)
+    if "libvpx-vp9" not in enc.stdout or "libx264" not in enc.stdout:
+        pytest.skip("libvpx-vp9/libx264 encoder not available")
+    from app.extract import finalize
+    from app.probe import classify, probe
+
+    src = tmp_path / "clip.webm"
+    r = _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=15",
+                 "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1",
+                 "-c:v", "libvpx-vp9", "-b:v", "200k", "-c:a", "libopus", str(src)],
+                capture_output=True)
+    if r.returncode != 0:
+        pytest.skip("vp9 fixture generation failed")
+
+    job = SimpleNamespace(workdir=tmp_path, fmt="mp4")
+    kept = _asyncio.run(finalize(job))
+    assert len(kept) == 1
+    out, cls = kept[0]
+    assert out.suffix == ".mp4"
+    assert not src.exists()
+    assert cls["vcodec"] == "h264" and cls["acodec"] == "aac"
+    assert classify(_asyncio.run(probe(out)))["has_video"]

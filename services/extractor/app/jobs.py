@@ -14,6 +14,7 @@ MIME_BY_EXT = {
     ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/opus",
     ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
     ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif",
+    ".mkv": "video/x-matroska",
 }
 
 
@@ -128,13 +129,24 @@ class JobManager:
         job.task = asyncio.create_task(self._run(job))
         return job
 
-    def _scan(self, job: Job) -> list[dict]:
+    def _validated_files(self, validated) -> list[dict]:
         files = []
-        for p in extract.media_files(job.workdir):
+        for p, cls in validated:
+            if cls:
+                if cls["has_video"]:
+                    kind = "video"
+                elif cls["has_audio"]:
+                    kind = "audio"
+                elif cls["is_image"]:
+                    kind = "image"
+                else:
+                    kind = kind_for(p.name)
+            else:
+                kind = kind_for(p.name)
             files.append({
                 "name": p.name,
                 "size": p.stat().st_size,
-                "kind": kind_for(p.name),
+                "kind": kind,
                 "mime": MIME_BY_EXT.get(p.suffix.lower(), "application/octet-stream"),
             })
         return files
@@ -155,9 +167,8 @@ class JobManager:
                 job.status = "running"
                 try:
                     await extract.run_engine(job)
-                    files = self._scan(job)
-                    if not files:
-                        raise ApiError("extractor_broken", "The extractor produced no files for this post.", 422)
+                    validated = await extract.finalize(job)
+                    files = self._validated_files(validated)
                     if len(files) > config.MAX_FILES:
                         raise ApiError("too_many_files", "This post has too many media items.", 422)
                     max_file = config.MAX_FILE_MB * 1024 * 1024

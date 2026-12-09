@@ -9,10 +9,21 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .config import JOB_TIMEOUT_SEC, MAX_FILE_MB
+from .config import JOB_TIMEOUT_SEC, MAX_FILE_MB, TRANSCODE_MAX_MB, TRANSCODE_TIMEOUT_SEC
+from .probe import JUNK_SUFFIXES, classify, probe, sniff_bytes, sniff_kind
 from .security import ApiError, map_error, sanitize_filename
 
 _EXCLUDE = {"cookies.txt", "archive.zip", "probe.txt"}
+
+FINALIZE_ERRORS = {
+    "no_video_stream": "This link only contains audio — there was no video to download.",
+    "incompatible_codec": "The source only offers VP9/AV1 video, which most MP4 players can't play. Try the original WebM or a different link.",
+    "manifest_not_media": "The source returned a streaming playlist (.m3u8), not a video file.",
+    "empty_output": "The extractor produced an empty file.",
+    "output_not_media": "The extractor produced a file that isn't playable media.",
+    "transcode_failed": "The source video couldn't be converted to a playable MP4.",
+}
+_REASON_PRIORITY = ["no_video_stream", "manifest_not_media", "incompatible_codec", "empty_output", "output_not_media"]
 _UA = "mediaxport-extractor/0.1 (local media downloader)"
 
 
@@ -20,7 +31,11 @@ def media_files(workdir: Path) -> list[Path]:
     if not workdir.exists():
         return []
     return sorted(
-        p for p in workdir.iterdir() if p.is_file() and p.name not in _EXCLUDE
+        p for p in workdir.iterdir()
+        if p.is_file()
+        and p.name not in _EXCLUDE
+        and not p.name.startswith(".")
+        and p.suffix.lower() not in JUNK_SUFFIXES
     )
 
 
@@ -45,17 +60,25 @@ def youtube_args(fmt: str, url: str, cookies_path) -> list[str]:
     if fmt == "mp3":
         return common + ["-x", "--audio-format", "mp3", "--audio-quality", "0", url]
     fmt_select = (
-        "bv*[ext=mp4][height<=1080]+ba[ext=m4a]"
-        "/b[ext=mp4][height<=1080]/bv*[height<=1080]+ba/b[height<=1080]"
+        "bv*[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]"
+        "/b[vcodec^=avc1][height<=1080]/bv*[height<=1080]+ba/b[height<=1080]"
     )
-    return common + ["-f", fmt_select, "--merge-output-format", "mp4", url]
+    return common + [
+        "-f", fmt_select,
+        "-S", "vcodec:h264,res,acodec:aac",
+        "--merge-output-format", "mp4/mkv",
+        url,
+    ]
 
 
 def ytdlp_args(url: str, cookies_path) -> list[str]:
     return [
         sys.executable, "-m", "yt_dlp", "--restrict-filenames",
         "-o", "%(title).150B [%(id)s].%(ext)s",
-        *_js_runtime_args(), *_cookies_args(cookies_path), url,
+        *_js_runtime_args(), *_cookies_args(cookies_path),
+        "-S", "vcodec:h264,acodec:aac",
+        "--merge-output-format", "mp4/mkv",
+        url,
     ]
 
 
@@ -68,7 +91,7 @@ def gallery_args(site: str, url: str, cookies_path, workdir: Path) -> list[str]:
     return args
 
 
-async def _spawn(job, args: list[str]) -> tuple[int, str]:
+async def _spawn(job, args: list[str], timeout: float = JOB_TIMEOUT_SEC) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
         *args,
         cwd=str(job.workdir),
@@ -107,7 +130,7 @@ async def _spawn(job, args: list[str]) -> tuple[int, str]:
         reader.cancel()
 
     try:
-        await asyncio.wait_for(asyncio.gather(reader, proc.wait()), timeout=JOB_TIMEOUT_SEC)
+        await asyncio.wait_for(asyncio.gather(reader, proc.wait()), timeout=timeout)
     except TimeoutError:
         await _kill()
         raise ApiError("timeout", "Extraction took too long; try a shorter video.", 422)
@@ -124,7 +147,16 @@ async def _run(job, args: list[str]) -> None:
         raise ApiError(err_code, message, 422)
 
 
-async def _first_success(job, argsets: list[list[str]]) -> None:
+async def _has_real_video(job) -> bool:
+    for p in media_files(job.workdir):
+        if sniff_kind(p) in ("manifest", "html", "empty"):
+            continue
+        if classify(await probe(p))["has_video"]:
+            return True
+    return False
+
+
+async def _first_success(job, argsets: list[list[str]], require_video: bool = False) -> None:
     last: ApiError | None = None
     for args in argsets:
         try:
@@ -132,9 +164,13 @@ async def _first_success(job, argsets: list[list[str]]) -> None:
         except ApiError as e:
             last = e
             continue
-        if media_files(job.workdir):
-            return
-        last = ApiError("extractor_broken", "The extractor produced no files for this post.", 422)
+        if not media_files(job.workdir):
+            last = ApiError("extractor_broken", "The extractor produced no files for this post.", 422)
+            continue
+        if require_video and not await _has_real_video(job):
+            last = ApiError("no_video_stream", FINALIZE_ERRORS["no_video_stream"], 422)
+            continue
+        return
     raise last or ApiError("extractor_broken", "Extraction failed.", 422)
 
 
@@ -147,15 +183,119 @@ def _fetch_sync(url: str, headers: dict, cap: int) -> bytes:
 def _download_sync(url: str, dest: Path, cap_bytes: int) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
     written = 0
-    with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as f:
-        while True:
-            chunk = resp.read(256 * 1024)
-            if not chunk:
-                break
-            written += len(chunk)
-            if written > cap_bytes:
-                raise ApiError("file_too_large", "A file exceeded the size limit.", 422)
-            f.write(chunk)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        ctype = (resp.headers.get_content_type() or "").lower()
+        if ctype == "text/html" or "mpegurl" in ctype:
+            raise ApiError("manifest_not_media", FINALIZE_ERRORS["manifest_not_media"], 422)
+        with open(dest, "wb") as f:
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > cap_bytes:
+                    raise ApiError("file_too_large", "A file exceeded the size limit.", 422)
+                f.write(chunk)
+    kind = sniff_kind(dest)
+    if kind == "manifest":
+        dest.unlink(missing_ok=True)
+        raise ApiError("manifest_not_media", FINALIZE_ERRORS["manifest_not_media"], 422)
+    if kind == "html":
+        dest.unlink(missing_ok=True)
+        raise ApiError("output_not_media", FINALIZE_ERRORS["output_not_media"], 422)
+    if kind == "empty":
+        dest.unlink(missing_ok=True)
+        raise ApiError("empty_output", FINALIZE_ERRORS["empty_output"], 422)
+
+
+async def _transcode(job, src: Path) -> tuple[Path | None, str]:
+    if src.stat().st_size > TRANSCODE_MAX_MB * 1024 * 1024:
+        return None, "incompatible_codec"
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None, "incompatible_codec"
+    out = job.workdir / (src.stem + ".mp4")
+    if out.exists():
+        out = job.workdir / (src.stem + "_converted.mp4")
+    args = [
+        ffmpeg, "-y", "-i", str(src),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart", str(out),
+    ]
+    try:
+        code, _log = await _spawn(job, args, timeout=TRANSCODE_TIMEOUT_SEC)
+    except ApiError:
+        out.unlink(missing_ok=True)
+        return None, "transcode_failed"
+    if code != 0 or not out.exists() or out.stat().st_size == 0:
+        out.unlink(missing_ok=True)
+        return None, "transcode_failed"
+    src.unlink(missing_ok=True)
+    return out, ""
+
+
+async def finalize(job) -> list[tuple[Path, dict | None]]:
+    """Validate engine outputs with ffprobe; transcode MP4 jobs to h264/aac.
+
+    Returns kept (path, classification) pairs. Raises ApiError with the most
+    specific reason when nothing playable remains. Never leaves a broken
+    .mp4 behind for fmt=mp4 jobs.
+    """
+    reasons: list[str] = []
+    kept: list[tuple[Path, dict | None]] = []
+    have_probe = shutil.which("ffprobe") is not None
+    for p in media_files(job.workdir):
+        kind = sniff_kind(p)
+        if kind == "empty":
+            p.unlink(missing_ok=True)
+            reasons.append("empty_output")
+            continue
+        if kind == "manifest":
+            p.unlink(missing_ok=True)
+            reasons.append("manifest_not_media")
+            continue
+        if kind == "html":
+            p.unlink(missing_ok=True)
+            reasons.append("output_not_media")
+            continue
+        if not have_probe:
+            kept.append((p, None))
+            continue
+        cls = classify(await probe(p))
+        if job.fmt == "mp4":
+            if cls["is_image"]:
+                p.unlink(missing_ok=True)
+                reasons.append("output_not_media")
+                continue
+            if not cls["has_video"]:
+                p.unlink(missing_ok=True)
+                reasons.append("no_video_stream")
+                continue
+            if cls["vcodec"] != "h264" or cls["acodec"] not in ("aac", None):
+                out, reason = await _transcode(job, p)
+                if out is None:
+                    p.unlink(missing_ok=True)
+                    reasons.append(reason or "incompatible_codec")
+                    continue
+                cls2 = classify(await probe(out))
+                if not cls2["has_video"] or cls2["vcodec"] != "h264":
+                    out.unlink(missing_ok=True)
+                    reasons.append("incompatible_codec")
+                    continue
+                kept.append((out, cls2))
+                continue
+            kept.append((p, cls))
+        else:
+            if cls["has_video"] or cls["has_audio"] or cls["is_image"]:
+                kept.append((p, cls))
+            else:
+                p.unlink(missing_ok=True)
+                reasons.append("output_not_media")
+    if not kept:
+        code = next((c for c in _REASON_PRIORITY if c in reasons), "output_not_media")
+        raise ApiError(code, FINALIZE_ERRORS[code], 422)
+    return kept
 
 
 async def _reddit_direct(job) -> bool:
@@ -197,6 +337,32 @@ async def _reddit_direct(job) -> bool:
     return False
 
 
+async def _hls_to_mp4(job, playlist_url: str) -> None:
+    dest = job.workdir / "threads_video.mp4"
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        args = [
+            ffmpeg, "-y",
+            "-headers", "Referer: https://www.threads.net/\r\n",
+            "-i", playlist_url, "-c", "copy", str(dest),
+        ]
+        try:
+            code, _log = await _spawn(job, args)
+            if code == 0 and dest.exists() and dest.stat().st_size > 0 and sniff_kind(dest) is None:
+                return
+        except ApiError:
+            pass
+        dest.unlink(missing_ok=True)
+    args = ytdlp_args(job.url, job.cookies_path)
+    args = args[:-1] + ["--add-header", "Referer:https://www.threads.net/", args[-1]]
+    try:
+        await _run(job, args)
+    except ApiError:
+        raise ApiError("manifest_not_media", FINALIZE_ERRORS["manifest_not_media"], 422)
+    if not media_files(job.workdir):
+        raise ApiError("manifest_not_media", FINALIZE_ERRORS["manifest_not_media"], 422)
+
+
 async def _threads(job) -> None:
     headers = {"User-Agent": "facebookexternalhit/1.1"}
     if job.cookie_header:
@@ -220,9 +386,18 @@ async def _threads(job) -> None:
         if m:
             video = m.group(1).replace("\\/", "/").replace("&amp;", "&")
     if video:
+        if ".m3u8" in video.lower():
+            await _hls_to_mp4(job, video)
+            return
         ext = Path(urllib.parse.urlparse(video).path).suffix or ".mp4"
         dest = job.workdir / sanitize_filename(f"threads_video{ext}")
-        await asyncio.to_thread(_download_sync, video, dest, cap)
+        try:
+            await asyncio.to_thread(_download_sync, video, dest, cap)
+        except ApiError as e:
+            if e.code == "manifest_not_media":
+                await _hls_to_mp4(job, video)
+                return
+            raise
         return
     image = meta_content("og:image")
     if image:
@@ -247,9 +422,14 @@ async def run_engine(job) -> None:
         videoish = any(k in url for k in ("/videos/", "/reel/", "watch"))
         yt = ytdlp_args(url, cookies)
         gd = gallery_args(site, url, cookies, job.workdir)
-        await _first_success(job, [yt, gd] if videoish else [gd, yt])
+        await _first_success(job, [yt, gd] if videoish else [gd, yt], require_video=videoish)
     elif site == "instagram":
-        await _first_success(job, [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)])
+        reelish = any(k in url for k in ("/reel/", "/reels/", "/tv/"))
+        await _first_success(
+            job,
+            [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)],
+            require_video=reelish,
+        )
     elif site == "twitter":
         await _first_success(job, [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)])
     elif site == "tiktok":

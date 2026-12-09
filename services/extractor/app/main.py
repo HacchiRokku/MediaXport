@@ -57,6 +57,7 @@ async def health():
             "ytDlp": ver("yt-dlp"),
             "galleryDl": ver("gallery-dl"),
             "ffmpeg": shutil.which("ffmpeg") is not None,
+            "ffprobe": shutil.which("ffprobe") is not None,
             "deno": shutil.which("deno") is not None,
         },
         "activeJobs": sum(1 for j in manager.jobs.values() if j.status == "running"),
