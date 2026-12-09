@@ -1,13 +1,13 @@
 import { convertImage } from './lib/images';
 import { convertMedia } from './lib/media';
 import { convertOfficeToPdf } from './lib/office';
-import { convertPsToPdf } from './lib/ps';
+import { convertPsToPdf, convertPsdToPdf } from './lib/ps';
 import type { RunFn } from './lib/types';
 
 export interface Tool {
   id: string;
   label: string;
-  category: 'Image' | 'Video' | 'Office' | 'Design' | 'Download';
+  category: 'Media' | 'Office' | 'Adobe' | 'Download';
   from: string;
   to: string;
   accept: string;
@@ -26,7 +26,7 @@ export const tools: Tool[] = [
   {
     id: 'jpeg-to-png',
     label: 'JPEG to PNG',
-    category: 'Image',
+    category: 'Media',
     from: 'JPG',
     to: 'PNG',
     accept: '.jpg,.jpeg',
@@ -36,7 +36,7 @@ export const tools: Tool[] = [
   {
     id: 'png-to-jpeg',
     label: 'PNG to JPEG',
-    category: 'Image',
+    category: 'Media',
     from: 'PNG',
     to: 'JPG',
     accept: '.png',
@@ -46,7 +46,7 @@ export const tools: Tool[] = [
   {
     id: 'webp-to-png',
     label: 'WebP to PNG',
-    category: 'Image',
+    category: 'Media',
     from: 'WEBP',
     to: 'PNG',
     accept: '.webp',
@@ -56,7 +56,7 @@ export const tools: Tool[] = [
   {
     id: 'gif-to-mp4',
     label: 'GIF to MP4',
-    category: 'Video',
+    category: 'Media',
     from: 'GIF',
     to: 'MP4',
     accept: '.gif',
@@ -66,7 +66,7 @@ export const tools: Tool[] = [
   {
     id: 'webm-to-mp4',
     label: 'WebM to MP4',
-    category: 'Video',
+    category: 'Media',
     from: 'WEBM',
     to: 'MP4',
     accept: '.webm',
@@ -105,13 +105,23 @@ export const tools: Tool[] = [
   },
   {
     id: 'ps-to-pdf',
-    label: 'PS / PSD to PDF',
-    category: 'Design',
-    from: 'PS·PSD',
+    label: 'PS / EPS to PDF',
+    category: 'Adobe',
+    from: 'PS·EPS',
     to: 'PDF',
-    accept: '.ps,.eps,.psd',
-    note: 'PostScript via Ghostscript (AGPL); PSD exports its flattened composite.',
+    accept: '.ps,.eps',
+    note: 'PostScript via Ghostscript (AGPL, ~17 MB first use).',
     run: convertPsToPdf,
+  },
+  {
+    id: 'psd-to-pdf',
+    label: 'PSD to PDF',
+    category: 'Adobe',
+    from: 'PSD',
+    to: 'PDF',
+    accept: '.psd',
+    note: 'Flattened composite only — layers are not preserved.',
+    run: convertPsdToPdf,
   },
   {
     id: 'save-link',

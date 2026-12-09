@@ -1,10 +1,10 @@
 import { replaceExt } from './download';
 import type { ConvertResult, ProgressFn } from './types';
 
-// PS/EPS -> PDF via Ghostscript WASM (self-hosted under /gs/, ~17 MB,
-// lazy-loaded) and PSD -> PDF via the flattened composite (ag-psd ->
-// canvas -> pdf-lib). Input kind is sniffed by magic bytes, not by extension:
-// %!PS / %!  = PostScript, 8BPS = Photoshop.
+// Two entry points: PS/EPS -> PDF via Ghostscript WASM (self-hosted under
+// /gs/, ~17 MB, lazy-loaded) and PSD -> PDF via the flattened composite
+// (ag-psd -> canvas -> pdf-lib). Magic bytes (%!PS / %! = PostScript,
+// 8BPS = Photoshop) validate that the dropped file matches the chosen tool.
 function sniff(bytes: Uint8Array): 'ps' | 'psd' {
   const head = new TextDecoder().decode(bytes.slice(0, 4));
   if (head.startsWith('%!PS') || head.startsWith('%!')) return 'ps';
@@ -12,19 +12,19 @@ function sniff(bytes: Uint8Array): 'ps' | 'psd' {
   throw new Error('Unrecognised file — expected a PostScript (.ps/.eps) or Photoshop (.psd) file');
 }
 
-async function psToPdf(file: File): Promise<Blob> {
+async function psToPdf(bytes: Uint8Array): Promise<Blob> {
   // Loaded from the self-hosted copy under /gs/ (see scripts/copy-assets.mjs);
   // importing the npm specifier would bundle a duplicate 17 MB wasm.
   const gsUrl: string = '/gs/index.js';
   const gsMod = (await import(/* @vite-ignore */ gsUrl)) as typeof import('@wasmedia/wghostscript');
   const gs = await gsMod.initWGhostscript();
-  const pdf = await gs.ops.psToPdf(new Uint8Array(await file.arrayBuffer()));
+  const pdf = await gs.ops.psToPdf(bytes);
   return new Blob([pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer], {
     type: 'application/pdf',
   });
 }
 
-async function psdToPdf(file: File): Promise<Blob> {
+async function psdToPdf(bytes: Uint8Array): Promise<Blob> {
   const { PDFDocument } = await import('pdf-lib');
   const ag = await import('ag-psd');
   ag.initializeCanvas((w: number, h: number) => {
@@ -33,7 +33,6 @@ async function psdToPdf(file: File): Promise<Blob> {
     c.height = h;
     return c;
   });
-  const bytes = new Uint8Array(await file.arrayBuffer());
   const psd = ag.readPsd(bytes.slice().buffer as ArrayBuffer);
   const canvas = document.createElement('canvas');
   canvas.width = psd.width;
@@ -82,14 +81,32 @@ async function psdToPdf(file: File): Promise<Blob> {
   });
 }
 
-export async function convertPsToPdf(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
+async function convert(file: File, onProgress: ProgressFn, expected: 'ps' | 'psd'): Promise<ConvertResult> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const kind = sniff(bytes);
-  onProgress(null, kind === 'ps' ? 'Interpreting PostScript (Ghostscript, ~17 MB first use)…' : 'Reading PSD composite…');
-  const blob = kind === 'ps' ? await psToPdf(file) : await psdToPdf(file);
+  const found = sniff(bytes);
+  if (found !== expected) {
+    throw new Error(
+      expected === 'ps'
+        ? 'This looks like a PSD — use the PSD to PDF tool.'
+        : 'This looks like a PostScript file — use the PS / EPS to PDF tool.',
+    );
+  }
+  onProgress(
+    null,
+    expected === 'ps' ? 'Interpreting PostScript (Ghostscript, ~17 MB first use)…' : 'Reading PSD composite…',
+  );
+  const blob = expected === 'ps' ? await psToPdf(bytes) : await psdToPdf(bytes);
   return {
     blob,
     filename: replaceExt(file.name, 'pdf'),
-    note: kind === 'psd' ? 'Flattened composite only — PSD layers are not preserved' : undefined,
+    note: expected === 'psd' ? 'Flattened composite only — PSD layers are not preserved' : undefined,
   };
+}
+
+export function convertPsToPdf(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
+  return convert(file, onProgress, 'ps');
+}
+
+export function convertPsdToPdf(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
+  return convert(file, onProgress, 'psd');
 }

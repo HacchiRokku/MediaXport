@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Header } from './components/Header';
 import { LinkPanel } from './components/LinkPanel';
 import { ToolPanel, type SeedFile } from './components/ToolPanel';
-import { tools } from './tools';
+import { tools, type Tool } from './tools';
+
+const GROUP_ORDER: Tool['category'][] = ['Media', 'Office', 'Adobe', 'Download'];
 
 const SOURCE_URL = import.meta.env.VITE_SOURCE_URL as string | undefined;
 const YEAR = new Date().getFullYear();
@@ -49,7 +51,7 @@ export default function App() {
             On your device.
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400">
-            Images, video, Office documents and PostScript — converted locally in your browser.
+            Media, Office and Adobe files — converted locally in your browser.
             No uploads, no accounts. Link downloads run through a small proxy (see Privacy);
             everything else never leaves this tab.
           </p>
@@ -65,33 +67,41 @@ export default function App() {
 
         <section id="tools" className="scroll-mt-20 py-10">
           <h2 className="text-xl font-bold text-white">./tools</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {tools.map((tool) => {
-              const active = tool.id === selected.id;
-              return (
-                <button
-                  key={tool.id}
-                  type="button"
-                  onClick={() => selectTool(tool.id, true)}
-                  aria-pressed={active}
-                  className={`border p-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-                    active
-                      ? 'border-white bg-zinc-900'
-                      : 'border-zinc-800 bg-zinc-950 hover:border-zinc-500'
-                  }`}
-                >
-                  <span className="flex items-center justify-between text-xs text-zinc-500">
-                    <span>{tool.category}</span>
-                    <span>
-                      {tool.from} → {tool.to}
-                    </span>
-                  </span>
-                  <span className="mt-2 block font-bold text-white">{tool.label}</span>
-                  <span className="mt-1 block text-sm leading-relaxed text-zinc-400">{tool.note}</span>
-                </button>
-              );
-            })}
-          </div>
+          {GROUP_ORDER.map((group) => {
+            const groupTools = tools.filter((t) => t.category === group);
+            if (!groupTools.length) return null;
+            return (
+              <div key={group} className="mt-8 first:mt-4">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-400">{group}</h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {groupTools.map((tool) => {
+                    const active = tool.id === selected.id;
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => selectTool(tool.id, true)}
+                        aria-pressed={active}
+                        className={`border p-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                          active
+                            ? 'border-white bg-zinc-900'
+                            : 'border-zinc-800 bg-zinc-950 hover:border-zinc-500'
+                        }`}
+                      >
+                        <span className="flex items-center justify-end text-xs text-zinc-500">
+                          <span>
+                            {tool.from} → {tool.to}
+                          </span>
+                        </span>
+                        <span className="mt-2 block font-bold text-white">{tool.label}</span>
+                        <span className="mt-1 block text-sm leading-relaxed text-zinc-400">{tool.note}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </section>
 
         <section id="convert" className="scroll-mt-20 border-t border-zinc-800 py-10">
