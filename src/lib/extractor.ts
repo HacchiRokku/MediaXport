@@ -56,6 +56,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   empty_output: 'The extractor produced an empty file.',
   output_not_media: 'The extractor produced a file that isn\'t playable media.',
   transcode_failed: 'The source video couldn\'t be converted to a playable MP4.',
+  auth_session_expired: 'Your browser login expired. Log in again.',
+  browser_login_unavailable: 'Browser login requires the extractor running natively on your own computer (not Docker). Use cookies.txt instead.',
 };
 
 export function validateSiteUrl(raw: string, hosts: string[], siteLabel: string): string {
@@ -130,10 +132,15 @@ export async function createJob(
   format: DownloadConfig['format'],
   url: string,
   cookies: string,
+  authSessionId?: string,
 ): Promise<string> {
   const body = await apiJson<{ jobId: string }>('/jobs', {
     method: 'POST',
-    body: JSON.stringify({ site, url, format, cookies }),
+    body: JSON.stringify({
+      site, url, format,
+      cookies: authSessionId ? '' : cookies,
+      ...(authSessionId ? { authSessionId } : {}),
+    }),
   });
   return body.jobId;
 }
@@ -152,4 +159,37 @@ export function jobArchiveUrl(jobId: string): string {
 
 export function deleteJob(jobId: string, keepalive = false): void {
   void fetch(`${BASE}/jobs/${jobId}`, { method: 'DELETE', keepalive }).catch(() => {});
+}
+
+export interface BrowserLoginStart {
+  authSessionId: string;
+  loginUrl: string;
+  expiresAt: number;
+}
+
+export function startBrowserLogin(site: SiteId): Promise<BrowserLoginStart> {
+  return apiJson<BrowserLoginStart>('/auth/browser', {
+    method: 'POST',
+    body: JSON.stringify({ site }),
+  });
+}
+
+export function pollBrowserLogin(authId: string): Promise<{ site: string; status: string }> {
+  return apiJson<{ site: string; status: string }>(`/auth/${authId}/status`);
+}
+
+export function forgetBrowserLogin(authId: string, keepalive = false): void {
+  void fetch(`${BASE}/auth/${authId}`, { method: 'DELETE', keepalive }).catch(() => {});
+}
+
+export async function probeBrowserLogin(): Promise<boolean> {
+  if (!BASE) return false;
+  try {
+    const res = await fetch(`${BASE}/health`);
+    if (!res.ok) return false;
+    const data = (await res.json()) as { browserLogin?: boolean; versions?: { browserLogin?: boolean } };
+    return data.browserLogin === true || data.versions?.browserLogin === true;
+  } catch {
+    return false;
+  }
 }

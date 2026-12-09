@@ -5,10 +5,14 @@ import {
   createJob,
   deleteJob,
   extractorConfigured,
+  forgetBrowserLogin,
   jobArchiveUrl,
   jobFileUrl,
   parseCookies,
+  pollBrowserLogin,
   pollJob,
+  probeBrowserLogin,
+  startBrowserLogin,
   validateSiteUrl,
   type DownloadConfig,
   type JobFile,
@@ -36,6 +40,11 @@ export function DownloadPanel({ config }: Props) {
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const cookiesFieldRef = useRef<HTMLTextAreaElement>(null);
+  const [browserLoginAvailable, setBrowserLoginAvailable] = useState<boolean | null>(null);
+  const [authId, setAuthId] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<string | null>(null);
+  const authIdRef = useRef<string | null>(null);
+  const authTimerRef = useRef<number | null>(null);
 
   const busy = phase === 'submitting' || phase === 'queued' || phase === 'running';
 
@@ -51,12 +60,78 @@ export function DownloadPanel({ config }: Props) {
 
   useEffect(() => {
     mountedRef.current = true;
+    if (extractorConfigured) {
+      void probeBrowserLogin().then((v) => {
+        if (mountedRef.current) setBrowserLoginAvailable(v);
+      });
+    }
     return () => {
       mountedRef.current = false;
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (authTimerRef.current !== null) window.clearTimeout(authTimerRef.current);
       if (jobIdRef.current) deleteJob(jobIdRef.current, true);
+      if (authIdRef.current) forgetBrowserLogin(authIdRef.current, true);
     };
   }, []);
+
+  function stopAuthPolling() {
+    if (authTimerRef.current !== null) {
+      window.clearTimeout(authTimerRef.current);
+      authTimerRef.current = null;
+    }
+  }
+
+  function scheduleAuthPoll(id: string) {
+    stopAuthPolling();
+    authTimerRef.current = window.setTimeout(() => void tickAuth(id), 1500);
+  }
+
+  async function tickAuth(id: string) {
+    if (!mountedRef.current) return;
+    try {
+      const st = await pollBrowserLogin(id);
+      if (!mountedRef.current) return;
+      setAuthStatus(st.status);
+      if (st.status === 'authorized') return;
+      if (st.status === 'expired' || st.status === 'closed') {
+        authIdRef.current = null;
+        setAuthId(null);
+        return;
+      }
+      scheduleAuthPoll(id);
+    } catch {
+      if (!mountedRef.current) return;
+      setAuthStatus('expired');
+      authIdRef.current = null;
+      setAuthId(null);
+    }
+  }
+
+  async function startLogin() {
+    setError(null);
+    try {
+      const s = await startBrowserLogin(config.site);
+      if (!mountedRef.current) {
+        forgetBrowserLogin(s.authSessionId, true);
+        return;
+      }
+      authIdRef.current = s.authSessionId;
+      setAuthId(s.authSessionId);
+      setAuthStatus('pending');
+      scheduleAuthPoll(s.authSessionId);
+    } catch (e) {
+      if (!mountedRef.current) return;
+      setError(e instanceof Error ? e.message : 'Could not start browser login.');
+    }
+  }
+
+  function forgetLogin() {
+    stopAuthPolling();
+    if (authIdRef.current) forgetBrowserLogin(authIdRef.current);
+    authIdRef.current = null;
+    setAuthId(null);
+    setAuthStatus(null);
+  }
 
   function stopPolling() {
     if (timerRef.current !== null) {
@@ -118,7 +193,8 @@ export function DownloadPanel({ config }: Props) {
       return;
     }
     const cookies = cookiesText.trim();
-    if (cookies && cookieInfo.error) {
+    const useAuth = Boolean(authId && authStatus === 'authorized');
+    if (!useAuth && cookies && cookieInfo.error) {
       setError(cookieInfo.error);
       setPhase('error');
       return;
@@ -126,7 +202,13 @@ export function DownloadPanel({ config }: Props) {
 
     setPhase('submitting');
     try {
-      const id = await createJob(config.site, config.format, normalized, cookies);
+      const id = await createJob(
+        config.site,
+        config.format,
+        normalized,
+        useAuth ? '' : cookies,
+        useAuth ? authId! : undefined,
+      );
       if (!mountedRef.current) {
         deleteJob(id, true);
         return;
@@ -200,6 +282,47 @@ export function DownloadPanel({ config }: Props) {
         )}
       </form>
 
+      {extractorConfigured && browserLoginAvailable === true && (
+        <div className="mt-4 border border-zinc-800 bg-zinc-950 px-3 py-3">
+          {authStatus === 'authorized' ? (
+            <p className="text-sm text-emerald-300">
+              Browser login active.{' '}
+              <button
+                type="button"
+                onClick={forgetLogin}
+                className="underline decoration-emerald-700 underline-offset-4 hover:text-emerald-200"
+              >
+                Forget login
+              </button>
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-400">
+                Private post? Log in with your browser instead of pasting cookies — a real browser
+                window opens on this machine, you log in yourself, and the session is deleted when
+                it closes.
+              </p>
+              <button
+                type="button"
+                disabled={busy || authStatus === 'pending'}
+                onClick={() => void startLogin()}
+                className="mt-2 border border-zinc-600 px-4 py-2 text-sm font-bold text-white hover:border-white disabled:opacity-40"
+              >
+                {authStatus === 'pending' ? 'Waiting for login in the browser window…' : 'Log in with browser (local only)'}
+              </button>
+              {authStatus === 'expired' && (
+                <span className="ml-3 text-sm text-zinc-500">Login expired — start again.</span>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {extractorConfigured && browserLoginAvailable === false && (
+        <p className="mt-3 text-xs text-zinc-500">
+          Browser login requires the extractor running natively on your computer (not Docker). Use cookies.txt below.
+        </p>
+      )}
+
       <div className="mt-4">
         <button
           type="button"
@@ -207,8 +330,12 @@ export function DownloadPanel({ config }: Props) {
           aria-expanded={cookiesOpen}
           className="text-sm text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-white"
         >
-          {cookiesOpen ? 'Hide cookies' : 'Private post? Add cookies (optional)'}
-          {config.cookies === 'recommended' ? ' — often required for this site' : ''}
+          {cookiesOpen
+            ? 'Hide cookies'
+            : browserLoginAvailable
+              ? 'Advanced: paste cookies.txt instead'
+              : 'Private post? Add cookies (optional)'}
+          {!browserLoginAvailable && config.cookies === 'recommended' ? ' — often required for this site' : ''}
         </button>
         {cookiesOpen && (
           <div className="mt-3">

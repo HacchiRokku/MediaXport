@@ -8,7 +8,9 @@ Convert files locally in your browser — no uploads, no accounts.
 - **Adobe:** PS/EPS → PDF (Ghostscript WASM) and PSD → PDF (flattened composite) as separate tools
 - **Social downloads:** YouTube (MP4/MP3), Facebook, Instagram, X/Twitter, Reddit,
   Threads (beta), TikTok, and Pixiv posts via a small local extractor service
-  (`services/extractor/`, yt-dlp + gallery-dl) — see below
+  (`services/extractor/`, yt-dlp + gallery-dl). Public posts usually need no
+  login; private posts need an authorized session (browser login on native
+  installs, or cookies.txt) — see below
 
 Deferred past MVP: PDF → DOCX/XLSX/PPTX (lossy extraction).
 
@@ -58,6 +60,14 @@ domain to the extractor's `ALLOWED_ORIGINS`, and rebuild/redeploy the frontend.
 Jobs/files only exist while the machine and tunnel are up. Bump the pinned
 yt-dlp/gallery-dl versions in `requirements.txt` monthly or when a site breaks.
 
+**Private posts:** private content is only visible to a logged-in session of an
+authorized account — there is no cookie-free way around that. On native (venv)
+installs the download tools offer *Log in with browser*: the extractor opens a
+real Chrome/Brave window with a temporary profile, you log in yourself, and the
+session cookies are held in extractor memory only, deleted when you forget/close
+or after 30 minutes. That endpoint is loopback-only (never exposed via tunnel),
+and unavailable under Docker (no display) — there, paste cookies.txt instead.
+
 ## Deploy (Vercel)
 
 ```bash
@@ -98,7 +108,12 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
 - Social downloaders are best-effort: sites change constantly (Threads has no
   released extractor yet — beta only), YouTube/Meta may bot-check even residential
   IPs, and cookies used from a different IP can trigger account checkpoints —
-  use a secondary account for testing.
+  use a secondary account for testing. Public posts on X/Reddit/Pixiv/YouTube
+  usually need no login; private posts always need an authorized session
+  (browser login on native installs, or cookies.txt).
+- Explicit MP4 jobs (YouTube) guarantee playable H.264+AAC output — VP9/AV1-only
+  sources are transcoded server-side (caps: 250 MB input, 180 s) or fail with an
+  honest codec error instead of a broken file.
 - Extractor rate limiting is in-memory per process; the service only runs while
   your machine (and tunnel) is up.
 

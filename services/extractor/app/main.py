@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import config
+from .auth import auth_manager, browser_available, require_loopback
 from .jobs import manager
 from .security import ApiError, validate_url
 from .sites import SITE_FORMATS, SITE_HOSTS
@@ -60,6 +61,7 @@ async def health():
             "ffprobe": shutil.which("ffprobe") is not None,
             "deno": shutil.which("deno") is not None,
         },
+        "browserLogin": browser_available(),
         "activeJobs": sum(1 for j in manager.jobs.values() if j.status == "running"),
         "queuedJobs": sum(1 for j in manager.jobs.values() if j.status == "queued"),
     }
@@ -84,6 +86,11 @@ async def create_job(request: Request):
     cookies = body.get("cookies") or ""
     if not isinstance(cookies, str):
         raise ApiError("cookies_invalid", "Cookies must be text (Netscape cookies.txt contents).", 400)
+    auth_id = body.get("authSessionId") or None
+    if auth_id and cookies.strip():
+        raise ApiError("invalid_request", "Provide either cookies or authSessionId, not both.", 400)
+    if auth_id:
+        cookies = auth_manager.cookies_text_for(str(auth_id), site)
     url = validate_url(site, str(body.get("url") or ""))
     job = manager.create(site, fmt, url, cookies, _client_ip(request))
     return {"jobId": job.id, "status": job.status}
@@ -121,6 +128,36 @@ async def get_archive(job_id: str):
         raise ApiError("not_found", "No archive for this job.", 404)
     archive = await asyncio.to_thread(manager.build_archive, job)
     return FileResponse(archive, media_type="application/zip", filename="download.zip")
+
+
+def _guard_loopback(request: Request) -> None:
+    require_loopback(request.headers, request.client.host if request.client else None)
+
+
+@app.post("/auth/browser", status_code=201)
+async def start_browser_login(request: Request):
+    _guard_loopback(request)
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except Exception:
+        raise ApiError("invalid_request", "Request body must be JSON.", 400)
+    site = body.get("site")
+    if not isinstance(site, str) or site not in SITE_HOSTS:
+        raise ApiError("unsupported_site", "Unknown site.", 400)
+    return await auth_manager.start(site)
+
+
+@app.get("/auth/{auth_id}/status")
+async def browser_login_status(request: Request, auth_id: str):
+    _guard_loopback(request)
+    return auth_manager.status(auth_id)
+
+
+@app.delete("/auth/{auth_id}", status_code=204)
+async def browser_login_delete(request: Request, auth_id: str):
+    _guard_loopback(request)
+    await auth_manager.close(auth_id)
+    return Response(status_code=204)
 
 
 @app.delete("/jobs/{job_id}", status_code=204)

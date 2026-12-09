@@ -264,3 +264,43 @@ def test_pixiv_page_urls_parser():
         "https://i.pximg.net/img-original/img/a_p2.png",
     ]
     assert _pixiv_page_urls(None) == []
+
+
+def test_require_loopback():
+    from app.auth import require_loopback
+    require_loopback({}, "127.0.0.1")  # ok
+    require_loopback({}, "::1")  # ok
+    with pytest.raises(ApiError) as e:
+        require_loopback({"x-forwarded-for": "203.0.113.9"}, "127.0.0.1")
+    assert e.value.code == "browser_login_unavailable"
+    with pytest.raises(ApiError):
+        require_loopback({}, "203.0.113.9")
+
+
+def test_require_loopback_disabled_via_config(monkeypatch):
+    import app.auth as auth_mod
+    monkeypatch.setattr(auth_mod, "AUTH_BROWSER_LOCAL_ONLY", False)
+    auth_mod.require_loopback({"cf-connecting-ip": "203.0.113.9"}, "203.0.113.9")  # no raise
+
+
+def test_cookies_to_netscape_and_required():
+    from app.auth import cookies_to_netscape, has_required
+    cookies = [
+        {"name": "sessionid", "value": "abc", "domain": ".instagram.com", "path": "/", "secure": True, "expires": 1893456000},
+        {"name": "other", "value": "zzz", "domain": ".example.com", "path": "/", "secure": False, "expires": 0},
+    ]
+    assert has_required(cookies, "instagram")
+    text = cookies_to_netscape(cookies, "instagram")
+    assert "sessionid\tabc" in text
+    assert "example.com" not in text
+    fb_one = [{"name": "c_user", "value": "1", "domain": ".facebook.com", "path": "/", "secure": True, "expires": 1}]
+    fb_both = fb_one + [{"name": "xs", "value": "v", "domain": ".facebook.com", "path": "/", "secure": True, "expires": 1}]
+    assert not has_required(fb_one, "facebook")
+    assert has_required(fb_both, "facebook")
+
+
+def test_find_chrome_env_override(monkeypatch):
+    import sys
+    from app.auth import find_chrome
+    monkeypatch.setenv("CHROME_PATH", sys.executable)
+    assert find_chrome() == sys.executable
