@@ -219,3 +219,48 @@ def test_finalize_transcodes_vp9_webm_to_h264_mp4(tmp_path):
     assert not src.exists()
     assert cls["vcodec"] == "h264" and cls["acodec"] == "aac"
     assert classify(_asyncio.run(probe(out)))["has_video"]
+
+
+def test_fxtwitter_media_parser():
+    from app.extract import _fxtwitter_media
+    data = {"tweet": {"media": {"all": [
+        {"type": "photo", "url": "https://pbs.twimg.com/media/X.jpg?name=small"},
+        {"type": "video", "variants": [
+            {"content_type": "video/mp4", "bitrate": 100, "url": "https://video.twimg.com/low.mp4"},
+            {"content_type": "video/mp4", "bitrate": 2000, "url": "https://video.twimg.com/high.mp4"},
+            {"content_type": "application/x-mpegURL", "url": "https://video.twimg.com/list.m3u8"},
+        ]},
+        {"type": "photo", "url": "https://pbs.twimg.com/media/Y.png?name=orig"},
+    ]}}}
+    out = _fxtwitter_media(data)
+    assert out[0] == ("https://pbs.twimg.com/media/X.jpg?name=orig", ".jpg")
+    assert out[1] == ("https://video.twimg.com/high.mp4", ".mp4")
+    assert out[2][1] == ".png"
+    assert _fxtwitter_media({}) == []
+
+
+def test_fxtwitter_media_new_shape():
+    from app.extract import _fxtwitter_media
+    data = {"status": {"media": {"all": [
+        {"type": "video", "url": "https://video.twimg.com/amplify_video/1/vid/avc1/3840x2160/x.mp4", "formats": [
+            {"url": "https://video.twimg.com/a/1280x720/x.mp4", "bitrate": 2176000, "container": "mp4", "codec": "h264"},
+            {"url": "https://video.twimg.com/a/3840x2160/x.mp4", "bitrate": 25128000, "container": "mp4", "codec": "h264"},
+            {"url": "https://video.twimg.com/a/list.m3u8", "container": "m3u8"},
+        ]},
+    ]}}}
+    assert _fxtwitter_media(data) == [("https://video.twimg.com/a/1280x720/x.mp4", ".mp4")]
+
+
+def test_pixiv_page_urls_parser():
+    from app.extract import _pixiv_page_urls
+    body = [
+        {"urls": {"original": "https://i.pximg.net/img-original/img/a_p0.jpg"}},
+        {"urls": {"original": None}},
+        {"urls": {}},
+        {"urls": {"original": "https://i.pximg.net/img-original/img/a_p2.png"}},
+    ]
+    assert _pixiv_page_urls(body) == [
+        "https://i.pximg.net/img-original/img/a_p0.jpg",
+        "https://i.pximg.net/img-original/img/a_p2.png",
+    ]
+    assert _pixiv_page_urls(None) == []

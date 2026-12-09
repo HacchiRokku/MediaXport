@@ -180,8 +180,9 @@ def _fetch_sync(url: str, headers: dict, cap: int) -> bytes:
         return resp.read(cap + 1)
 
 
-def _download_sync(url: str, dest: Path, cap_bytes: int) -> None:
-    req = urllib.request.Request(url, headers={"User-Agent": _UA})
+def _download_sync(url: str, dest: Path, cap_bytes: int, extra_headers: dict | None = None) -> None:
+    headers = {"User-Agent": _UA, **(extra_headers or {})}
+    req = urllib.request.Request(url, headers=headers)
     written = 0
     with urllib.request.urlopen(req, timeout=60) as resp:
         ctype = (resp.headers.get_content_type() or "").lower()
@@ -363,6 +364,160 @@ async def _hls_to_mp4(job, playlist_url: str) -> None:
         raise ApiError("manifest_not_media", FINALIZE_ERRORS["manifest_not_media"], 422)
 
 
+def _meta_content(html: str, prop: str) -> str | None:
+    m = re.search(rf'property="{re.escape(prop)}"[^>]*content="([^"]+)"', html)
+    if not m:
+        m = re.search(rf'content="([^"]+)"[^>]*property="{re.escape(prop)}"', html)
+    return m.group(1).replace("&amp;", "&") if m else None
+
+
+async def _og_scrape(job) -> bool:
+    """Public FB/IG posts: og:video/og:image via crawler UA, no login.
+
+    Only attempted without cookies (engines with cookies get full posts).
+    Returns False on any failure so the normal engines run with their own
+    error mapping.
+    """
+    if job.cookies_path:
+        return False
+    headers = {"User-Agent": "facebookexternalhit/1.1"}
+    try:
+        raw = await asyncio.to_thread(_fetch_sync, job.url, headers, 5 * 1024 * 1024)
+    except Exception:
+        return False
+    html = raw.decode("utf-8", "replace")
+    cap = MAX_FILE_MB * 1024 * 1024
+    extra = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Referer": job.url}
+    video = _meta_content(html, "og:video") or _meta_content(html, "og:video:url")
+    if video and ".m3u8" not in video.lower():
+        ext = Path(urllib.parse.urlparse(video).path).suffix or ".mp4"
+        dest = job.workdir / sanitize_filename(f"og_video{ext}")
+        try:
+            await asyncio.to_thread(_download_sync, video, dest, cap, extra)
+            return True
+        except Exception:
+            return False
+    image = _meta_content(html, "og:image")
+    if image:
+        ext = Path(urllib.parse.urlparse(image).path).suffix or ".jpg"
+        dest = job.workdir / sanitize_filename(f"og_image{ext}")
+        try:
+            await asyncio.to_thread(_download_sync, image, dest, cap, extra)
+            return True
+        except Exception:
+            return False
+    return False
+
+
+def _fxtwitter_media(data: dict) -> list[tuple[str, str]]:
+    """Pure parser: [(url, ext)] from an fxtwitter /2/status payload.
+
+    Current API shape puts the tweet under `status` with per-item `formats`
+    (mp4 variants by bitrate, plus an m3u8 playlist); older shape used
+    `tweet` + `variants`. Support both. For video pick the best MP4 at or
+    under ~12 Mbps (roughly 1080p) instead of the 4K master.
+    """
+    out: list[tuple[str, str]] = []
+    tweet = data.get("tweet") or data.get("status") or {}
+    media = ((tweet.get("media") or {}).get("all") or []) if isinstance(tweet, dict) else []
+    for item in media:
+        kind = item.get("type")
+        if kind == "photo":
+            url = item.get("url") or ""
+            if url:
+                url = url.replace("name=small", "name=orig")
+                ext = Path(urllib.parse.urlparse(url).path).suffix or ".jpg"
+                out.append((url, ext))
+        elif kind in ("video", "animation"):
+            formats = [f for f in (item.get("formats") or []) if f.get("container") == "mp4" and f.get("url")]
+            if formats:
+                under = [f for f in formats if (f.get("bitrate") or 0) <= 12_000_000]
+                best = max(under or formats, key=lambda f: f.get("bitrate") or 0)
+                out.append((best["url"], ".mp4"))
+                continue
+            variants = [v for v in (item.get("variants") or []) if v.get("content_type") == "video/mp4" and v.get("url")]
+            if variants:
+                best = max(variants, key=lambda v: v.get("bitrate") or 0)
+                out.append((best["url"], ".mp4"))
+            elif item.get("url"):
+                path = urllib.parse.urlparse(item["url"]).path
+                if path.lower().endswith(".mp4"):
+                    out.append((item["url"], ".mp4"))
+    return out
+
+
+async def _twitter_direct(job) -> bool:
+    """X public posts via fxtwitter JSON — no login, no guest-token limits."""
+    m = re.search(r"/status/(\d+)", urllib.parse.urlparse(job.url).path)
+    if not m:
+        return False
+    api = f"https://api.fxtwitter.com/2/status/{m.group(1)}"
+    try:
+        raw = await asyncio.to_thread(_fetch_sync, api, {"User-Agent": _UA}, 2 * 1024 * 1024)
+        data = json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        return False
+    items = _fxtwitter_media(data)
+    if not items:
+        return False
+    cap = MAX_FILE_MB * 1024 * 1024
+    count = 0
+    for i, (url, ext) in enumerate(items[:100]):
+        dest = job.workdir / sanitize_filename(f"tweet_{m.group(1)}_{i}{ext}")
+        await asyncio.to_thread(_download_sync, url, dest, cap)
+        count += 1
+    return count > 0
+
+
+def _pixiv_page_urls(body) -> list[str]:
+    if not isinstance(body, list):
+        return []
+    out = []
+    for page in body:
+        orig = ((page.get("urls") or {}).get("original"))
+        if orig:
+            out.append(orig)
+    return out
+
+
+async def _pixiv_public(job) -> bool:
+    """Public Pixiv works without login via the ajax pages endpoint.
+
+    Ugoira (illustType 2, animated) returns False so gallery-dl handles it
+    (with cookies -> mp4 frames).
+    """
+    m = re.search(r"/artworks/(\d+)", job.url) or re.search(r"[?&]illust_id=(\d+)", job.url)
+    if not m:
+        return False
+    illust_id = m.group(1)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        "Referer": "https://www.pixiv.net/",
+    }
+    try:
+        raw = await asyncio.to_thread(
+            _fetch_sync, f"https://www.pixiv.net/ajax/illust/{illust_id}", headers, 2 * 1024 * 1024)
+        illust = (json.loads(raw.decode("utf-8", "replace")).get("body") or {})
+        if illust.get("illustType") == 2:
+            return False
+        raw_pages = await asyncio.to_thread(
+            _fetch_sync, f"https://www.pixiv.net/ajax/illust/{illust_id}/pages", headers, 2 * 1024 * 1024)
+        pages = json.loads(raw_pages.decode("utf-8", "replace")).get("body")
+    except Exception:
+        return False
+    urls = _pixiv_page_urls(pages)
+    if not urls:
+        return False
+    cap = MAX_FILE_MB * 1024 * 1024
+    count = 0
+    for i, url in enumerate(urls[:100]):
+        ext = Path(urllib.parse.urlparse(url).path).suffix or ".jpg"
+        dest = job.workdir / sanitize_filename(f"pixiv_{illust_id}_p{i}{ext}")
+        await asyncio.to_thread(_download_sync, url, dest, cap, {"Referer": "https://www.pixiv.net/"})
+        count += 1
+    return count > 0
+
+
 async def _threads(job) -> None:
     headers = {"User-Agent": "facebookexternalhit/1.1"}
     if job.cookie_header:
@@ -374,13 +529,7 @@ async def _threads(job) -> None:
     html = raw.decode("utf-8", "replace")
     cap = MAX_FILE_MB * 1024 * 1024
 
-    def meta_content(prop: str) -> str | None:
-        m = re.search(rf'property="{re.escape(prop)}"[^>]*content="([^"]+)"', html)
-        if not m:
-            m = re.search(rf'content="([^"]+)"[^>]*property="{re.escape(prop)}"', html)
-        return m.group(1).replace("&amp;", "&") if m else None
-
-    video = meta_content("og:video") or meta_content("og:video:url")
+    video = _meta_content(html, "og:video") or _meta_content(html, "og:video:url")
     if not video:
         m = re.search(r'"video_url":"(https:[^"]+)"', html)
         if m:
@@ -399,7 +548,7 @@ async def _threads(job) -> None:
                 return
             raise
         return
-    image = meta_content("og:image")
+    image = _meta_content(html, "og:image")
     if image:
         ext = Path(urllib.parse.urlparse(image).path).suffix or ".jpg"
         dest = job.workdir / sanitize_filename(f"threads_image{ext}")
@@ -419,11 +568,15 @@ async def run_engine(job) -> None:
         if not await _reddit_direct(job):
             await _run(job, ytdlp_args(url, cookies))
     elif site == "facebook":
+        if await _og_scrape(job):
+            return
         videoish = any(k in url for k in ("/videos/", "/reel/", "watch"))
         yt = ytdlp_args(url, cookies)
         gd = gallery_args(site, url, cookies, job.workdir)
         await _first_success(job, [yt, gd] if videoish else [gd, yt], require_video=videoish)
     elif site == "instagram":
+        if await _og_scrape(job):
+            return
         reelish = any(k in url for k in ("/reel/", "/reels/", "/tv/"))
         await _first_success(
             job,
@@ -431,10 +584,14 @@ async def run_engine(job) -> None:
             require_video=reelish,
         )
     elif site == "twitter":
+        if await _twitter_direct(job):
+            return
         await _first_success(job, [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)])
     elif site == "tiktok":
         await _first_success(job, [ytdlp_args(url, cookies), gallery_args(site, url, cookies, job.workdir)])
     elif site == "pixiv":
+        if await _pixiv_public(job):
+            return
         await _run(job, gallery_args(site, url, cookies, job.workdir))
     elif site == "threads":
         await _threads(job)
