@@ -71,15 +71,23 @@ def youtube_args(fmt: str, url: str, cookies_path) -> list[str]:
     ]
 
 
-def ytdlp_args(url: str, cookies_path) -> list[str]:
-    return [
+def _has_curl_cffi() -> bool:
+    import importlib.util
+    return importlib.util.find_spec("curl_cffi") is not None
+
+
+def ytdlp_args(url: str, cookies_path, impersonate: bool = False) -> list[str]:
+    args = [
         sys.executable, "-m", "yt_dlp", "--restrict-filenames",
         "-o", "%(title).150B [%(id)s].%(ext)s",
         *_js_runtime_args(), *_cookies_args(cookies_path),
         "-S", "vcodec:h264,acodec:aac",
         "--merge-output-format", "mp4/mkv",
-        url,
     ]
+    if impersonate and _has_curl_cffi():
+        args += ["--impersonate", "chrome"]
+    args.append(url)
+    return args
 
 
 def gallery_args(site: str, url: str, cookies_path, workdir: Path) -> list[str]:
@@ -140,9 +148,20 @@ async def _spawn(job, args: list[str], timeout: float = JOB_TIMEOUT_SEC) -> tupl
     return proc.returncode or 0, "\n".join(lines[-300:])
 
 
+_SECRET_RE = re.compile(
+    r"(sessionid|csrftoken|ds_user_id|PHPSESSID|auth_token|ct0|xs|c_user|SID|__Secure-[\w-]+)=([^\s;]+)"
+)
+
+
+def _redact(line: str) -> str:
+    return _SECRET_RE.sub(r"\1=[REDACTED]", line)[:300]
+
+
 async def _run(job, args: list[str]) -> None:
     code, log = await _spawn(job, args)
     if code != 0:
+        tail = "\n".join(_redact(l) for l in log.splitlines() if l.strip())[-2000:]
+        print(f"[engine-fail] job={job.id} site={job.site} exit={code}\n{tail}", flush=True)
         err_code, message = map_error(log, cookies_used=job.cookies_path is not None)
         raise ApiError(err_code, message, 422)
 
@@ -587,16 +606,15 @@ async def run_engine(job) -> None:
         await _first_success(job, [yt, gd] if videoish else [gd, yt], require_video=videoish)
     elif site == "instagram":
         reelish = any(k in url for k in ("/reel/", "/reels/", "/tv/"))
-        # Anonymous gallery-dl always 401s on IG; yt-dlp handles public
-        # posts/reels without login. With an authorized session (cookies
-        # file present), gallery-dl first gets full carousels. The og:
-        # scrape is only a last-resort fallback (it can return a thumbnail
-        # for a video post, so it must never pre-empt the engines).
-        engines = (
-            [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)]
-            if cookies
-            else [ytdlp_args(url, cookies), gallery_args(site, url, cookies, job.workdir)]
-        )
+        # yt-dlp first (works anonymously for public posts and with an
+        # authorized session); gallery-dl fallback gets full carousels
+        # when a session is present. The og: scrape is only a last-resort
+        # fallback (it can return a thumbnail for a video post, so it must
+        # never pre-empt the engines).
+        engines = [
+            ytdlp_args(url, cookies, impersonate=True),
+            gallery_args(site, url, cookies, job.workdir),
+        ]
         try:
             await _first_success(job, engines, require_video=reelish)
         except ApiError as eng_err:
