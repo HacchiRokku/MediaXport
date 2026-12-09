@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Header } from './components/Header';
-import { LinkPanel } from './components/LinkPanel';
-import { ToolPanel, type SeedFile } from './components/ToolPanel';
+import { DownloadPanel } from './components/DownloadPanel';
+import { ToolPanel } from './components/ToolPanel';
 import { tools, type Tool } from './tools';
+
+function resolveHashId(hash: string): string {
+  const id = hash === 'save-link' ? 'yt-mp4' : hash; // old generic-link bookmarks
+  return tools.some((t) => t.id === id) ? id : tools[0].id;
+}
 
 const GROUP_ORDER: Tool['category'][] = ['Media', 'Office', 'Adobe', 'Download'];
 
@@ -10,16 +15,13 @@ const SOURCE_URL = import.meta.env.VITE_SOURCE_URL as string | undefined;
 const YEAR = new Date().getFullYear();
 
 export default function App() {
-  const [selectedId, setSelectedId] = useState<string>(() => {
-    const hash = window.location.hash.replace('#', '');
-    return tools.some((t) => t.id === hash) ? hash : tools[0].id;
-  });
-  const [seed, setSeed] = useState<(SeedFile & { toolId: string }) | null>(null);
+  const [selectedId, setSelectedId] = useState<string>(() =>
+    resolveHashId(window.location.hash.replace('#', '')),
+  );
 
   useEffect(() => {
     const onHash = () => {
-      const hash = window.location.hash.replace('#', '');
-      if (tools.some((t) => t.id === hash)) setSelectedId(hash);
+      setSelectedId(resolveHashId(window.location.hash.replace('#', '')));
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -31,11 +33,6 @@ export default function App() {
     setSelectedId(id);
     window.history.replaceState(null, '', `#${id}`);
     if (scroll) document.getElementById('convert')?.scrollIntoView({ behavior: 'smooth' });
-  }
-
-  function handoff(file: File, toolId: string) {
-    setSeed({ file, toolId, nonce: Date.now() });
-    selectTool(toolId, true);
   }
 
   return (
@@ -52,8 +49,8 @@ export default function App() {
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400">
             Media, Office and Adobe files — converted locally in your browser.
-            No uploads, no accounts. Link downloads run through a small proxy (see Privacy);
-            everything else never leaves this tab.
+            No uploads, no accounts. Social downloads run through a small extractor server you
+            host yourself (see Privacy); local converters never upload.
           </p>
           <div className="mt-8 flex flex-wrap gap-3 text-sm">
             <a href="#convert" className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200">
@@ -109,14 +106,10 @@ export default function App() {
             ./{selected.id} <span className="font-normal text-zinc-500">— {selected.label}</span>
           </h2>
           <div className="mt-4">
-            {selected.link ? (
-              <LinkPanel onConvertFile={handoff} />
+            {selected.download ? (
+              <DownloadPanel key={selected.id} config={selected.download} />
             ) : (
-              <ToolPanel
-                key={selected.id}
-                tool={selected}
-                seed={seed?.toolId === selected.id ? seed : null}
-              />
+              <ToolPanel key={selected.id} tool={selected} />
             )}
           </div>
         </section>
@@ -133,11 +126,12 @@ export default function App() {
               </p>
             </div>
             <div className="border border-zinc-800 bg-zinc-950 p-4">
-              <h3 className="font-bold text-white">Link downloads</h3>
+              <h3 className="font-bold text-white">Social downloads</h3>
               <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-                Fetched on our server and streamed to you — the hosting site and our proxy see the
-                request (IP, URL, time). We never store the file or log bodies. Social-media
-                extraction is not part of this version and may never ship.
+                Fetched by the extractor server (hosted by you, locally) — it sees the post URL and
+                your IP. Cookies you paste are held only in this tab, sent for that one job, and
+                deleted right after extraction; downloaded files live in a temp folder for 30
+                minutes, then are deleted. URLs, cookies, and file bodies are never logged.
               </p>
             </div>
           </div>

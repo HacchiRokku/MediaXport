@@ -4,29 +4,6 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
-// In dev, mount the same Vercel Function handler at /api/fetch so
-// `npm run dev` exercises the real proxy code path (api/fetch.ts is the
-// production entry on Vercel). Preview/production use the Function itself.
-const localFetchProxy = {
-  name: 'local-fetch-proxy',
-  configureServer(server: import('vite').ViteDevServer) {
-    server.middlewares.use('/api/fetch', async (req, res) => {
-      try {
-        const mod = (await server.ssrLoadModule('/api/fetch.js')) as {
-          default: (req: unknown, res: unknown) => Promise<void>;
-        };
-        await mod.default(req, res);
-      } catch (e) {
-        console.error('[local-fetch-proxy]', e);
-        if (!res.headersSent) {
-          res.writeHead(500, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Local proxy failed to load' }));
-        }
-      }
-    });
-  },
-};
-
 // In dev, serve the copied WASM engines (/ffmpeg/*, /gs/*) as plain static
 // files. Without this, Vite tries to transform dynamic import()s of public
 // .js files (e.g. the ffmpeg worker importing its core) and errors out.
@@ -58,5 +35,5 @@ const engineStatic = {
 };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), localFetchProxy, engineStatic],
+  plugins: [react(), tailwindcss(), engineStatic],
 });

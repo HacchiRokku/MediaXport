@@ -14,14 +14,8 @@ interface Done extends ConvertResult {
   sourceName: string;
 }
 
-export interface SeedFile {
-  file: File;
-  nonce: number;
-}
-
 interface Props {
   tool: Tool;
-  seed?: SeedFile | null;
 }
 
 function acceptedBy(tool: Tool, file: File) {
@@ -33,7 +27,7 @@ function acceptedBy(tool: Tool, file: File) {
   );
 }
 
-export function ToolPanel({ tool, seed }: Props) {
+export function ToolPanel({ tool }: Props) {
   const [queue, setQueue] = useState<Queued[]>([]);
   const [results, setResults] = useState<Done[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -42,7 +36,6 @@ export function ToolPanel({ tool, seed }: Props) {
   const [current, setCurrent] = useState(0);
   const [quality, setQuality] = useState(0.92);
   const nextId = useRef(1);
-  const seenSeed = useRef<number | undefined>(undefined);
 
   const addFiles = useCallback(
     (incoming: File[]) => {
@@ -69,14 +62,9 @@ export function ToolPanel({ tool, seed }: Props) {
     return () => window.removeEventListener('paste', onPaste);
   }, [addFiles]);
 
-  useEffect(() => {
-    if (seed && seed.nonce !== seenSeed.current) {
-      seenSeed.current = seed.nonce;
-      addFiles([seed.file]);
-    }
-  }, [seed, addFiles]);
-
   async function convertAll() {
+    const run = tool.run;
+    if (!run) return;
     setRunning(true);
     setErrors([]);
     const snapshot = queue;
@@ -85,7 +73,7 @@ export function ToolPanel({ tool, seed }: Props) {
       setCurrent(i + 1);
       setProgress({ pct: null, label: `Converting ${file.name}…` });
       try {
-        const result = await tool.run(file, (pct, label) => setProgress({ pct, label }), { quality });
+        const result = await run(file, (pct, label) => setProgress({ pct, label }), { quality });
         setResults((r) => [...r, { ...result, id: nextId.current++, sourceName: file.name }]);
       } catch (e) {
         setErrors((errs) => [...errs, `${file.name}: ${e instanceof Error ? e.message : 'Conversion failed'}`]);

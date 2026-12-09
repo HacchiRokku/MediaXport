@@ -2,6 +2,7 @@ import { convertImage } from './lib/images';
 import { convertMedia } from './lib/media';
 import { convertOfficeToPdf } from './lib/office';
 import { convertPsToPdf, convertPsdToPdf } from './lib/ps';
+import type { DownloadConfig } from './lib/extractor';
 import type { RunFn } from './lib/types';
 
 export interface Tool {
@@ -12,9 +13,9 @@ export interface Tool {
   to: string;
   accept: string;
   note: string;
-  run: RunFn;
-  /** Link tools render the URL panel instead of the file panel. */
-  link?: boolean;
+  run?: RunFn;
+  /** Download tools render the URL panel (extractor service) instead of the file panel. */
+  download?: DownloadConfig;
 }
 
 const imageRun =
@@ -124,16 +125,157 @@ export const tools: Tool[] = [
     run: convertPsdToPdf,
   },
   {
-    id: 'save-link',
-    label: 'Save from a link',
+    id: 'yt-mp4',
+    label: 'YouTube → MP4',
     category: 'Download',
     from: 'URL',
-    to: 'FILE',
+    to: 'MP4',
     accept: '',
-    note: 'Fetched through our proxy (see privacy note). Social sites are not supported yet.',
-    run: async () => {
-      throw new Error('Use the URL field for this tool');
+    note: 'Best MP4 up to 1080p, merged on the extractor server.',
+    download: {
+      site: 'youtube',
+      hosts: ['youtube.com', 'youtu.be', 'music.youtube.com', 'm.youtube.com'],
+      format: 'mp4',
+      cookies: 'optional',
+      cookieDomains: ['youtube.com', 'google.com'],
+      help: 'Paste a YouTube or Shorts link. The extractor fetches and merges the best MP4 up to 1080p.',
     },
-    link: true,
+  },
+  {
+    id: 'yt-mp3',
+    label: 'YouTube → MP3',
+    category: 'Download',
+    from: 'URL',
+    to: 'MP3',
+    accept: '',
+    note: 'Audio only (VBR best), extracted on the extractor server.',
+    download: {
+      site: 'youtube',
+      hosts: ['youtube.com', 'youtu.be', 'music.youtube.com', 'm.youtube.com'],
+      format: 'mp3',
+      cookies: 'optional',
+      cookieDomains: ['youtube.com', 'google.com'],
+      help: 'Paste a YouTube link. The extractor pulls the audio track and converts it to MP3 (VBR best).',
+    },
+  },
+  {
+    id: 'facebook-download',
+    label: 'Facebook post',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'Pictures and videos. Usually needs cookies — see below.',
+    download: {
+      site: 'facebook',
+      hosts: ['facebook.com', 'fb.com', 'fb.watch', 'm.facebook.com'],
+      format: 'media',
+      cookies: 'recommended',
+      cookieDomains: ['facebook.com', 'fb.com'],
+      help: 'Paste a Facebook post, video, or reel link. Pictures stay in their original format.',
+    },
+  },
+  {
+    id: 'instagram-download',
+    label: 'Instagram post',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'Pictures and videos. Usually needs cookies — see below.',
+    download: {
+      site: 'instagram',
+      hosts: ['instagram.com', 'instagr.am'],
+      format: 'media',
+      cookies: 'recommended',
+      cookieDomains: ['instagram.com'],
+      help: 'Paste an Instagram post or reel link. Carousels download every item.',
+    },
+  },
+  {
+    id: 'twitter-download',
+    label: 'X / Twitter post',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'Videos and original-quality pictures.',
+    download: {
+      site: 'twitter',
+      hosts: ['x.com', 'twitter.com', 'mobile.twitter.com'],
+      format: 'media',
+      cookies: 'optional',
+      cookieDomains: ['x.com', 'twitter.com'],
+      help: 'Paste an X/Twitter post link. Videos and pictures download in original quality.',
+    },
+  },
+  {
+    id: 'reddit-download',
+    label: 'Reddit post',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'Videos (audio merged) and gallery pictures.',
+    download: {
+      site: 'reddit',
+      hosts: ['reddit.com', 'old.reddit.com', 'new.reddit.com', 'sh.reddit.com', 'redd.it', 'v.redd.it'],
+      format: 'media',
+      cookies: 'optional',
+      cookieDomains: ['reddit.com', 'redd.it'],
+      help: 'Paste a Reddit post link — video posts (audio merged), image posts, and galleries.',
+    },
+  },
+  {
+    id: 'threads-download',
+    label: 'Threads post',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'Experimental — may break when Threads changes.',
+    download: {
+      site: 'threads',
+      hosts: ['threads.net', 'threads.com'],
+      format: 'media',
+      cookies: 'recommended',
+      cookieDomains: ['threads.net', 'threads.com', 'instagram.com', 'facebook.com'],
+      help: 'Paste a Threads post link. Single photos/videos only for now; carousels aren\'t supported yet.',
+      beta: true,
+    },
+  },
+  {
+    id: 'tiktok-download',
+    label: 'TikTok post',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'Videos and photo slideshows.',
+    download: {
+      site: 'tiktok',
+      hosts: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com', 'm.tiktok.com'],
+      format: 'media',
+      cookies: 'optional',
+      cookieDomains: ['tiktok.com'],
+      help: 'Paste a TikTok video or photo slideshow link.',
+    },
+  },
+  {
+    id: 'pixiv-download',
+    label: 'Pixiv artwork',
+    category: 'Download',
+    from: 'URL',
+    to: 'IMG·MP4',
+    accept: '',
+    note: 'All pages; animated ugoira becomes MP4. Cookies needed.',
+    download: {
+      site: 'pixiv',
+      hosts: ['pixiv.net', 'pixiv.me'],
+      format: 'media',
+      cookies: 'recommended',
+      cookieDomains: ['pixiv.net'],
+      help: 'Paste a Pixiv artwork link. Multi-page works download every page; ugoira animations become MP4.',
+    },
   },
 ];

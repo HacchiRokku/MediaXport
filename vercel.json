@@ -21,8 +21,5 @@
       "source": "/fonts/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     }
-  ],
-  "functions": {
-    "api/fetch.js": { "maxDuration": 60 }
-  }
+  ]
 }

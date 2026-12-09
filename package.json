@@ -9,7 +9,7 @@
     "build": "node scripts/copy-assets.mjs && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test tests/guards.test.mjs",
+    "test": "cd services/extractor && if [ -x .venv/bin/python ]; then .venv/bin/python -m pytest tests -q; else python3 -m pytest tests -q; fi",
     "test:office": "node tests/spike-office.mjs"
   },
   "dependencies": {

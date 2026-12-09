@@ -19,7 +19,7 @@ public/gs/
 
 # Extractor service local state
 services/extractor/work/
-services/extractor/.venv/
+services/extractor/.venv
 __pycache__/
 
 # Editor directories and files
