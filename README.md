@@ -120,9 +120,24 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
 
 ## Licenses
 
-OpenMono (SIL OFL 1.1, self-host subset — see `public/fonts/`), FFmpeg via
-`@project516/ffmpeg-wasm-core` (AGPL-3.0-or-later, full preset incl. libdav1d —
-the official `@ffmpeg/core` has no AV1 software decoder),
-Ghostscript/`@wasmedia/wghostscript` (AGPL-3.0 — site source offered above),
-Ream (`reamkit`, MIT), `ag-psd` + `pdf-lib` (MIT), substitute fonts Carlito/Caladea/Arimo/Tinos
-(SIL OFL, via `@expo-google-fonts` packages), yt-dlp (Unlicense), gallery-dl (GPL-2.0).
+This repository's own code (frontend + extractor service) is licensed under the
+**GNU AGPL v3** — see [`LICENSE`](LICENSE). That matches the copyleft obligations
+of the AGPL components shipped in the built site (their WASM binaries are *not*
+committed; `scripts/copy-assets.mjs` copies them from npm at build time).
+
+Third-party components (direct dependencies; full metadata in
+`package-lock.json` / `services/extractor/requirements.txt`):
+
+| Component | License |
+|---|---|
+| This repo (site + extractor code) | AGPL-3.0 (`LICENSE`) |
+| `@project516/ffmpeg-wasm-core` 0.19.0 (FFmpeg WASM, full preset incl. libdav1d — the official `@ffmpeg/core` has no AV1 software decoder) | AGPL-3.0-or-later |
+| `@wasmedia/wghostscript` (Ghostscript WASM) | AGPL-3.0-or-later |
+| `gallery-dl` (extractor runtime) | GPL-2.0-only |
+| `yt-dlp` (+ `yt-dlp-ejs` via `[default]`) | Unlicense |
+| `fastapi` | MIT |
+| `uvicorn`, `websockets` | BSD-3-Clause |
+| `curl-cffi` | MIT |
+| `@ffmpeg/ffmpeg`, `@ffmpeg/util`, `reamkit`, `ag-psd`, `pdf-lib`, `react`, `react-dom`, `tailwindcss`/`@tailwindcss/vite`, `vite`, `@vitejs/plugin-react`, `oxlint` | MIT |
+| `typescript` (dev only) | Apache-2.0 |
+| Fonts: OpenMono, Carlito, Caladea, Arimo, Tinos | SIL OFL 1.1 (texts in `public/fonts/` and `public/fonts/ream/`) |

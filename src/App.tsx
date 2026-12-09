@@ -144,7 +144,7 @@ export default function App() {
           className="mx-auto flex max-w-6xl scroll-mt-24 flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-zinc-500"
         >
           <p>
-            © {YEAR} mediaxport · OpenMono (OFL) · FFmpeg (GPL) · Ghostscript (AGPL)
+            © {YEAR} mediaxport · OpenMono/substitute fonts (OFL) · FFmpeg core + Ghostscript (AGPL)
           </p>
           <a
             href={SOURCE_URL ?? '#source'}
