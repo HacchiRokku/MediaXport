@@ -346,6 +346,19 @@ def test_generated_cookies_load_in_ytdlp_jar(tmp_path):
         assert any(c.name == "sessionid" and c.value == "abc%3Axyz" for c in jar)
 
 
+def test_flatten_workdir_moves_nested_files(tmp_path):
+    from app.extract import _flatten_workdir, media_files
+    nested = tmp_path / "twitter" / "NASA"
+    nested.mkdir(parents=True)
+    (nested / "clip.mp4").write_bytes(b"x")
+    (nested / "note.json").write_text("{}")
+    (tmp_path / "top.mp4").write_bytes(b"y")
+    _flatten_workdir(tmp_path)
+    names = sorted(p.name for p in media_files(tmp_path))
+    assert names == ["clip.mp4", "top.mp4"]
+    assert not (tmp_path / "twitter").exists()
+
+
 def test_find_chrome_env_override(monkeypatch):
     import sys
     from app.auth import find_chrome

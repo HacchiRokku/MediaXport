@@ -27,6 +27,28 @@ _REASON_PRIORITY = ["no_video_stream", "manifest_not_media", "incompatible_codec
 _UA = "mediaxport-extractor/0.1 (local media downloader)"
 
 
+def _flatten_workdir(workdir: Path) -> None:
+    """Move files from engine subdirectories (gallery-dl nests by site/user)
+    into the job root so scanning/serving only deals with top-level names."""
+    if not workdir.exists():
+        return
+    for p in sorted([q for q in workdir.rglob("*") if q.is_file()]):
+        if p.parent == workdir:
+            continue
+        dest = workdir / p.name
+        if dest.exists():
+            n = 2
+            while (workdir / f"{p.stem}_{n}{p.suffix}").exists():
+                n += 1
+            dest = workdir / f"{p.stem}_{n}{p.suffix}"
+        p.replace(dest)
+    for d in sorted([q for q in workdir.rglob("*") if q.is_dir()], key=lambda q: -len(q.parts)):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+
+
 def media_files(workdir: Path) -> list[Path]:
     if not workdir.exists():
         return []
@@ -186,6 +208,7 @@ async def _first_success(job, argsets: list[list[str]], require_video: bool = Fa
         except ApiError as e:
             errors.append(e)
             continue
+        _flatten_workdir(job.workdir)
         if not media_files(job.workdir):
             errors.append(ApiError("extractor_broken", "The extractor produced no files for this post.", 422))
             continue
@@ -273,6 +296,7 @@ async def finalize(job) -> list[tuple[Path, dict | None]]:
     """
     reasons: list[str] = []
     kept: list[tuple[Path, dict | None]] = []
+    _flatten_workdir(job.workdir)
     have_probe = shutil.which("ffprobe") is not None
     for p in media_files(job.workdir):
         kind = sniff_kind(p)
