@@ -35,21 +35,47 @@ async function psdToPdf(file: File): Promise<Blob> {
   });
   const bytes = new Uint8Array(await file.arrayBuffer());
   const psd = ag.readPsd(bytes.slice().buffer as ArrayBuffer);
-  const imageData = ag.getCompositeImageData(psd);
-  if (!imageData || imageData.width === 0) throw new Error('No visible composite image in this PSD');
   const canvas = document.createElement('canvas');
-  canvas.width = imageData.width;
-  canvas.height = imageData.height;
+  canvas.width = psd.width;
+  canvas.height = psd.height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available in this browser');
-  // ag-psd's PixelData is an ImageData at runtime; its type predates colorSpace.
-  ctx.putImageData(imageData as unknown as ImageData, 0, 0);
+  const imageData = ag.getCompositeImageData(psd);
+  if (imageData && imageData.width > 0) {
+    // ag-psd's PixelData is an ImageData at runtime; its type predates colorSpace.
+    ctx.putImageData(imageData as unknown as ImageData, 0, 0);
+  } else {
+    // No merged composite in the file (some generators omit it): flatten the
+    // visible layers source-over. shortcut: blend modes and group opacity
+    // ignored; upgrade to canvas composite operations per layer if needed.
+    let drawn = false;
+    const drawLayers = (layers: NonNullable<typeof psd.children>) => {
+      for (const layer of [...layers].reverse()) {
+        if (layer.hidden) continue;
+        if (layer.children) {
+          drawLayers(layer.children);
+          continue;
+        }
+        // readPsd (non-raw) decodes eagerly into layer.canvas; getLayerCanvas
+        // only works off rawData. Prefer the decoded canvas.
+        const layerCanvas = layer.canvas ?? ag.getLayerCanvas(layer);
+        if (!layerCanvas) continue;
+        const opacity = layer.opacity ?? 1; // ag-psd scale is 0..1 (older: 0..255)
+        ctx.globalAlpha = opacity > 1 ? opacity / 255 : opacity;
+        ctx.drawImage(layerCanvas, layer.left ?? 0, layer.top ?? 0);
+        drawn = true;
+      }
+    };
+    drawLayers(psd.children ?? []);
+    ctx.globalAlpha = 1;
+    if (!drawn) throw new Error('No visible composite image or layers in this PSD');
+  }
   const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
   if (!png) throw new Error('PSD rendering failed');
   const doc = await PDFDocument.create();
-  const page = doc.addPage([imageData.width, imageData.height]);
+  const page = doc.addPage([canvas.width, canvas.height]);
   const embedded = await doc.embedPng(await png.arrayBuffer());
-  page.drawImage(embedded, { x: 0, y: 0, width: imageData.width, height: imageData.height });
+  page.drawImage(embedded, { x: 0, y: 0, width: canvas.width, height: canvas.height });
   const out = await doc.save();
   return new Blob([out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer], {
     type: 'application/pdf',
