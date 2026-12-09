@@ -36,6 +36,7 @@ COOKIES = (
 def test_parse_cookies_valid():
     text, rows = parse_cookies(COOKIES, "youtube")
     assert len(rows) == 3
+    assert text.startswith("# Netscape HTTP Cookie File")  # required by yt-dlp's loader
     assert "SID\tabc123" in text
     assert "#HttpOnly_" not in text  # normalized: prefix stripped, row kept
 
@@ -320,12 +321,29 @@ def test_cookies_to_netscape_and_required():
     ]
     assert has_required(cookies, "instagram")
     text = cookies_to_netscape(cookies, "instagram")
+    assert text.startswith("# Netscape HTTP Cookie File")
     assert "sessionid\tabc" in text
     assert "example.com" not in text
     fb_one = [{"name": "c_user", "value": "1", "domain": ".facebook.com", "path": "/", "secure": True, "expires": 1}]
     fb_both = fb_one + [{"name": "xs", "value": "v", "domain": ".facebook.com", "path": "/", "secure": True, "expires": 1}]
     assert not has_required(fb_one, "facebook")
     assert has_required(fb_both, "facebook")
+
+
+def test_generated_cookies_load_in_ytdlp_jar(tmp_path):
+    yt_dlp_cookies = pytest.importorskip("yt_dlp.cookies")
+    from app.auth import cookies_to_netscape
+    from app.security import parse_cookies
+
+    cookies = [{"name": "sessionid", "value": "abc%3Axyz", "domain": ".instagram.com",
+                "path": "/", "secure": True, "expires": 1893456000, "httpOnly": True}]
+    for text in (cookies_to_netscape(cookies, "instagram"),
+                 parse_cookies(cookies_to_netscape(cookies, "instagram"), "instagram")[0]):
+        jar_file = tmp_path / "cookies.txt"
+        jar_file.write_text(text, encoding="utf-8")
+        jar = yt_dlp_cookies.YoutubeDLCookieJar(str(jar_file))
+        jar.load()
+        assert any(c.name == "sessionid" and c.value == "abc%3Axyz" for c in jar)
 
 
 def test_find_chrome_env_override(monkeypatch):
