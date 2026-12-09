@@ -12,13 +12,35 @@ let ffmpeg: FFmpeg | null = null;
 let loadPromise: Promise<FFmpeg> | null = null;
 let logTail: string[] = [];
 let progressCb: ProgressFn | null = null;
+let durationSec = 0;
+
+function formatProcessed(us: number) {
+  const total = Math.floor(us / 1_000_000);
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+  return h > 0 ? `${h}:${mm}:${String(s).padStart(2, '0')}` : `${mm}:${String(s).padStart(2, '0')}`;
+}
 
 async function getFFmpeg() {
   if (ffmpeg) return ffmpeg;
   loadPromise ??= (async () => {
     const instance = new FFmpeg();
-    instance.on('progress', ({ progress }) => {
-      if (Number.isFinite(progress)) progressCb?.(Math.round(progress * 100));
+    instance.on('progress', ({ progress, time }) => {
+      if (!progressCb) return;
+      // `progress` is 0 forever when the container has no duration header
+      // (MediaRecorder / compressor-site WebMs) — the bar looks frozen while
+      // encoding runs. `time` (microseconds processed) always advances:
+      // derive % from it when duration is known, else show processed time
+      // with an indeterminate bar so movement is visible.
+      if (durationSec > 0 && time > 0) {
+        progressCb(Math.min(100, Math.round((time / (durationSec * 1_000_000)) * 100)));
+      } else if (Number.isFinite(progress) && progress > 0) {
+        progressCb(Math.min(100, Math.round(progress * 100)));
+      } else {
+        progressCb(null, time > 0 ? `Converting… ${formatProcessed(time)} processed` : undefined);
+      }
     });
     instance.on('log', ({ message }) => {
       logTail.push(message);
@@ -68,6 +90,21 @@ export async function convertMedia(
   let failure: unknown = null;
   try {
     await ff.writeFile(input, new Uint8Array(await file.arrayBuffer()));
+    durationSec = 0;
+    try {
+      const probeCode = await ff.ffprobe([
+        '-v', 'error', '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1', input, '-o', 'probe.txt',
+      ]);
+      if (probeCode === 0) {
+        const data = await ff.readFile('probe.txt');
+        const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+        durationSec = parseFloat(text) || 0;
+      }
+      await ff.deleteFile('probe.txt').catch(() => {});
+    } catch {
+      durationSec = 0;
+    }
     const even = 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p';
     const args =
       kind === 'gif'
