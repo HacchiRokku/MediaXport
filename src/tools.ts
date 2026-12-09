@@ -165,7 +165,7 @@ export const tools: Tool[] = [
     from: 'URL',
     to: 'IMG·MP4',
     accept: '',
-    note: 'Pictures and videos. Usually needs cookies — see below.',
+    note: 'Pictures and videos. Private posts: log in with browser if prompted.',
     download: {
       site: 'facebook',
       hosts: ['facebook.com', 'fb.com', 'fb.watch', 'm.facebook.com'],
@@ -182,7 +182,7 @@ export const tools: Tool[] = [
     from: 'URL',
     to: 'IMG·MP4',
     accept: '',
-    note: 'Pictures and videos. Usually needs cookies — see below.',
+    note: 'Pictures and videos. Private posts: log in with browser if prompted.',
     download: {
       site: 'instagram',
       hosts: ['instagram.com', 'instagr.am'],
@@ -268,7 +268,7 @@ export const tools: Tool[] = [
     from: 'URL',
     to: 'IMG·MP4',
     accept: '',
-    note: 'All pages; animated ugoira becomes MP4. Cookies needed.',
+    note: 'All pages; animated ugoira becomes MP4. Login may be needed for some works.',
     download: {
       site: 'pixiv',
       hosts: ['pixiv.net', 'pixiv.me'],

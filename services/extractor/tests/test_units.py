@@ -65,6 +65,8 @@ def test_parse_cookies_empty_is_ok():
     ("Unsupported URL: https://example.com/x", False, "extractor_broken"),
     ("PixivAuthenticationError: required", False, "login_required"),
     ("HTTP Error 403: Forbidden", True, "cookies_invalid"),
+    ("This content is only available for registered users who follow this account. Use --cookies for the authentication.", False, "login_required"),
+    ("This content may have been deleted or the account privacy has been changed", False, "private_or_unavailable"),
 ])
 def test_map_error(stderr, used, code):
     assert map_error(stderr, cookies_used=used)[0] == code
@@ -264,6 +266,33 @@ def test_pixiv_page_urls_parser():
         "https://i.pximg.net/img-original/img/a_p2.png",
     ]
     assert _pixiv_page_urls(None) == []
+
+
+def test_first_success_error_priority(tmp_path, monkeypatch):
+    import asyncio as _asyncio
+    from types import SimpleNamespace
+
+    import app.extract as extract_mod
+    from app.security import ApiError
+
+    async def fake_run(job, args):
+        code = args[0]
+        raise ApiError(code, code, 422)
+
+    monkeypatch.setattr(extract_mod, "_run", fake_run)
+    job = SimpleNamespace(workdir=tmp_path)
+
+    with pytest.raises(ApiError) as e:
+        _asyncio.run(extract_mod._first_success(job, [["login_required"], ["extractor_broken"]]))
+    assert e.value.code == "login_required"
+
+    with pytest.raises(ApiError) as e:
+        _asyncio.run(extract_mod._first_success(job, [["extractor_broken"], ["login_required"]]))
+    assert e.value.code == "login_required"
+
+    with pytest.raises(ApiError) as e:
+        _asyncio.run(extract_mod._first_success(job, [["extractor_broken"], ["private_or_unavailable"]]))
+    assert e.value.code == "private_or_unavailable"
 
 
 def test_require_loopback():

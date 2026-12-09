@@ -10,7 +10,7 @@ Convert files locally in your browser — no uploads, no accounts.
   Threads (beta), TikTok, and Pixiv posts via a small local extractor service
   (`services/extractor/`, yt-dlp + gallery-dl). Public posts usually need no
   login; private posts need an authorized session (browser login on native
-  installs, or cookies.txt) — see below
+  installs) — see below
 
 Deferred past MVP: PDF → DOCX/XLSX/PPTX (lossy extraction).
 
@@ -19,10 +19,10 @@ Deferred past MVP: PDF → DOCX/XLSX/PPTX (lossy extraction).
 - **Converters:** files never leave the tab. Engines and fonts are self-hosted;
   FFmpeg/Ghostscript download once on first use of those tools.
 - **Social downloads:** the extractor (on *your* machine) fetches the post and
-  streams the file to your browser. It sees the URL and your IP; cookies you paste
-  are held only in the tab, written to a per-job temp file, and deleted right after
-  extraction. Downloaded files sit in a temp folder for 30 minutes, then are deleted.
-  URLs, cookies, and file bodies are never logged.
+  streams the file to your browser. It sees the URL and your IP; browser-login
+  session cookies live only in extractor memory, are written to a per-job temp
+  file, and deleted right after extraction. Downloaded files sit in a temp folder
+  for 30 minutes, then are deleted. URLs, cookies, and file bodies are never logged.
 
 ## Develop
 
@@ -66,7 +66,8 @@ installs the download tools offer *Log in with browser*: the extractor opens a
 real Chrome/Brave window with a temporary profile, you log in yourself, and the
 session cookies are held in extractor memory only, deleted when you forget/close
 or after 30 minutes. That endpoint is loopback-only (never exposed via tunnel),
-and unavailable under Docker (no display) — there, paste cookies.txt instead.
+and unavailable under Docker (no display) — there, private posts aren't
+accessible; public posts still work.
 
 ## Deploy (Vercel)
 
@@ -91,7 +92,7 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
 | `src/lib/media.ts` | FFmpeg singleton (Project516 ST core w/ libdav1d), GIF/WebM → MP4; odd dimensions auto-evened via scale filter, FFmpeg exit code + log tail surfaced on failure, instance terminated/recreated after a failed exec |
 | `src/lib/office.ts` | Reamkit DOCX/XLSX/PPTX → PDF with a **local** font provider (`/fonts/ream/*.ttf`) instead of Ream's jsDelivr auto-download |
 | `src/lib/ps.ts` | Separate PS and PSD tools; magic-byte sniff validates the chosen tool, then Ghostscript (`psToPdf`) or PSD composite/layer-flatten (`ag-psd` + `pdf-lib`) |
-| `src/lib/extractor.ts` + `src/components/DownloadPanel.tsx` | Site downloader client: per-site host validation, cookies.txt parsing (count/domain only, memory-only), job create/poll/cancel, ZIP for multi-item posts |
+| `src/lib/extractor.ts` + `src/components/DownloadPanel.tsx` | Site downloader client: per-site host validation, browser-login sessions (memory-only session IDs), job create/poll/cancel, ZIP for multi-item posts |
 | `services/extractor/` | Local FastAPI service: async jobs spawning yt-dlp/gallery-dl (ffmpeg/Deno in Docker), per-site host allowlists, per-job temp dir + ephemeral cookies file (deleted after extraction), 500 MB/1 GB caps, rate limits, 30-min TTL cleanup |
 | `scripts/copy-assets.mjs` | Copies FFmpeg core + Ghostscript WASM from `node_modules` to `public/` (gitignored; regenerated on dev/build) |
 
@@ -107,10 +108,10 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
   required). Animated images flatten to frame 1.
 - Social downloaders are best-effort: sites change constantly (Threads has no
   released extractor yet — beta only), YouTube/Meta may bot-check even residential
-  IPs, and cookies used from a different IP can trigger account checkpoints —
+  IPs, and login sessions used from a different IP can trigger account checkpoints —
   use a secondary account for testing. Public posts on X/Reddit/Pixiv/YouTube
   usually need no login; private posts always need an authorized session
-  (browser login on native installs, or cookies.txt).
+  (browser login on native installs).
 - Explicit MP4 jobs (YouTube) guarantee playable H.264+AAC output — VP9/AV1-only
   sources are transcoded server-side (caps: 250 MB input, 180 s) or fail with an
   honest codec error instead of a broken file.

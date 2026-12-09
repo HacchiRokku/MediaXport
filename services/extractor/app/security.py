@@ -107,20 +107,20 @@ def map_error(stderr: str, cookies_used: bool = False) -> tuple[str, str]:
     if "checkpoint" in s or "suspicious" in s or "we detected" in s:
         if cookies_used:
             return "cookies_invalid", "Cookies expired, invalid, or flagged by the site. Re-export them and try again."
-        return "login_required", "This post needs a logged-in session. Paste cookies.txt from your browser."
-    if any(p in s for p in ("unauthorized", "http error 401", "http error 403", "authentication")):
+        return "login_required", "This post needs a logged-in session. Log in with browser and try again."
+    if any(p in s for p in ("registered users who follow", "only available for registered users", "use --cookies", "unauthorized", "http error 401", "http error 403", "authentication")):
         if cookies_used:
             return "cookies_invalid", "Cookies expired, invalid, or flagged by the site. Re-export them and try again."
-        return "login_required", "This post needs a logged-in session. Paste cookies.txt from your browser."
+        return "login_required", "This post needs a logged-in session. Log in with browser and try again."
     if any(p in s for p in ("sign in to confirm", "you must be logged in", "login required", "please log in", "cookies are required", "authentication required", "log in to")):
         if "not a bot" in s and cookies_used:
             return "extractor_broken", "The site is bot-checking this server right now. Try again later, or use a different link."
-        return "login_required", "This post needs a logged-in session. Paste cookies.txt from your browser."
+        return "login_required", "This post needs a logged-in session. Log in with browser and try again."
     if any(p in s for p in ("captcha", "verify you are human", "unusual traffic", "are you a robot")):
         return "extractor_broken", "The site is bot-checking this server right now. Try again later."
     if any(p in s for p in ("too many requests", "rate limit", "429")):
         return "rate_limited", "The source site is rate-limiting requests. Wait a minute and retry."
-    if any(p in s for p in ("private", "deleted", "has been removed", "video unavailable", "account suspended", "does not exist", "not available in your country", "geo", "404", "not found")):
+    if any(p in s for p in ("private", "privacy has been changed", "content may have been deleted", "deleted", "has been removed", "video unavailable", "account suspended", "does not exist", "not available in your country", "geo", "404", "not found")):
         return "private_or_unavailable", "This post is private, deleted, or unavailable in this region."
     if any(p in s for p in ("unsupported url", "no video formats found", "no audio formats", "could not find extractor", "no media", "no formats")):
         return "extractor_broken", "The extractor couldn't find downloadable media in this post. It may have changed; try again later."

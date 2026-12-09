@@ -36,8 +36,8 @@ const BASE = (import.meta.env.VITE_EXTRACTOR_URL as string | undefined)?.replace
 export const extractorConfigured = Boolean(BASE);
 
 export const ERROR_MESSAGES: Record<string, string> = {
-  login_required: 'This post needs a logged-in session. Paste cookies.txt from your browser below and try again.',
-  cookies_invalid: 'Cookies expired or invalid. Re-export cookies.txt from your browser and paste it again.',
+  login_required: 'This post needs a logged-in session. Use "Log in with browser" above and try again.',
+  cookies_invalid: 'Your browser login session was rejected or has expired. Log in again.',
   private_or_unavailable: 'This post is private, deleted, or unavailable in this region.',
   age_restricted: 'Age-restricted — cookies from an account allowed to view it are required.',
   rate_limited: 'Too many requests — wait a minute and retry.',
@@ -81,35 +81,6 @@ export function validateSiteUrl(raw: string, hosts: string[], siteLabel: string)
   return url.href;
 }
 
-export interface CookieSummary {
-  count: number;
-  domains: string[];
-}
-
-export function parseCookies(text: string, expectedDomains: string[]): CookieSummary {
-  const rows: string[][] = [];
-  if (text.trim().length > 256 * 1024) throw new Error('Cookie file is too large.');
-  for (const rawLine of text.split(/\r?\n/)) {
-    let line = rawLine.trim();
-    if (!line) continue;
-    if (line.startsWith('#HttpOnly_')) line = line.slice('#HttpOnly_'.length);
-    else if (line.startsWith('#')) continue;
-    const parts = line.split('\t');
-    if (parts.length < 7) continue;
-    rows.push(parts);
-  }
-  if (!rows.length) {
-    throw new Error('No valid cookie lines found. Export cookies.txt (Netscape format) and paste its contents.');
-  }
-  if (rows.length > 500) throw new Error('Too many cookies in the pasted file.');
-  const domains = [...new Set(rows.map((r) => r[0].replace(/^\./, '').toLowerCase()))];
-  const matches = domains.some((d) => expectedDomains.some((e) => d === e || d.endsWith('.' + e)));
-  if (!matches) {
-    throw new Error('None of the pasted cookies appear to belong to this site. Export cookies from the site\'s domain.');
-  }
-  return { count: rows.length, domains: domains.slice(0, 4) };
-}
-
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -131,14 +102,12 @@ export async function createJob(
   site: SiteId,
   format: DownloadConfig['format'],
   url: string,
-  cookies: string,
   authSessionId?: string,
 ): Promise<string> {
   const body = await apiJson<{ jobId: string }>('/jobs', {
     method: 'POST',
     body: JSON.stringify({
       site, url, format,
-      cookies: authSessionId ? '' : cookies,
       ...(authSessionId ? { authSessionId } : {}),
     }),
   });

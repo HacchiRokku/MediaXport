@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '../lib/download';
 import {
   ERROR_MESSAGES,
@@ -8,7 +8,6 @@ import {
   forgetBrowserLogin,
   jobArchiveUrl,
   jobFileUrl,
-  parseCookies,
   pollBrowserLogin,
   pollJob,
   probeBrowserLogin,
@@ -26,11 +25,6 @@ type Phase = 'idle' | 'submitting' | 'queued' | 'running' | 'done' | 'error';
 
 export function DownloadPanel({ config }: Props) {
   const [url, setUrl] = useState('');
-  const [cookiesText, setCookiesText] = useState('');
-  const [cookiesOpen, setCookiesOpen] = useState(
-    () => config.cookies === 'recommended' || config.cookies === 'required',
-  );
-  const [showCookies, setShowCookies] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<number | null>(null);
   const [files, setFiles] = useState<JobFile[]>([]);
@@ -39,7 +33,6 @@ export function DownloadPanel({ config }: Props) {
   const jobIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
-  const cookiesFieldRef = useRef<HTMLTextAreaElement>(null);
   const [browserLoginAvailable, setBrowserLoginAvailable] = useState<boolean | null>(null);
   const [authId, setAuthId] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<string | null>(null);
@@ -47,16 +40,6 @@ export function DownloadPanel({ config }: Props) {
   const authTimerRef = useRef<number | null>(null);
 
   const busy = phase === 'submitting' || phase === 'queued' || phase === 'running';
-
-  const cookieInfo = useMemo(() => {
-    if (!cookiesText.trim()) return { summary: null as string | null, error: null as string | null };
-    try {
-      const s = parseCookies(cookiesText, config.cookieDomains ?? []);
-      return { summary: `${s.count} cookies · ${s.domains.join(', ')}`, error: null };
-    } catch (e) {
-      return { summary: null, error: e instanceof Error ? e.message : 'Invalid cookies' };
-    }
-  }, [cookiesText, config.cookieDomains]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -160,10 +143,6 @@ export function DownloadPanel({ config }: Props) {
         const code = st.error?.code ?? 'internal';
         setError(ERROR_MESSAGES[code] ?? st.error?.message ?? 'Download failed.');
         setPhase('error');
-        if (code === 'login_required') {
-          setCookiesOpen(true);
-          window.setTimeout(() => cookiesFieldRef.current?.focus(), 50);
-        }
         return;
       }
       setPhase(st.status);
@@ -192,13 +171,7 @@ export function DownloadPanel({ config }: Props) {
       setPhase('error');
       return;
     }
-    const cookies = cookiesText.trim();
     const useAuth = Boolean(authId && authStatus === 'authorized');
-    if (!useAuth && cookies && cookieInfo.error) {
-      setError(cookieInfo.error);
-      setPhase('error');
-      return;
-    }
 
     setPhase('submitting');
     try {
@@ -206,7 +179,6 @@ export function DownloadPanel({ config }: Props) {
         config.site,
         config.format,
         normalized,
-        useAuth ? '' : cookies,
         useAuth ? authId! : undefined,
       );
       if (!mountedRef.current) {
@@ -298,9 +270,8 @@ export function DownloadPanel({ config }: Props) {
           ) : (
             <>
               <p className="text-sm text-zinc-400">
-                Private post? Log in with your browser instead of pasting cookies — a real browser
-                window opens on this machine, you log in yourself, and the session is deleted when
-                it closes.
+                Private post? Log in with your browser — a real browser window opens on this
+                machine, you log in yourself, and the session is deleted when it closes.
               </p>
               <button
                 type="button"
@@ -319,75 +290,10 @@ export function DownloadPanel({ config }: Props) {
       )}
       {extractorConfigured && browserLoginAvailable === false && (
         <p className="mt-3 text-xs text-zinc-500">
-          Browser login requires the extractor running natively on your computer (not Docker). Use cookies.txt below.
+          Browser login requires the extractor running natively on your computer (not Docker) —
+          private posts aren&apos;t accessible in this setup. Public posts still work.
         </p>
       )}
-
-      <div className="mt-4">
-        <button
-          type="button"
-          onClick={() => setCookiesOpen((o) => !o)}
-          aria-expanded={cookiesOpen}
-          className="text-sm text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-white"
-        >
-          {cookiesOpen
-            ? 'Hide cookies'
-            : browserLoginAvailable
-              ? 'Advanced: paste cookies.txt instead'
-              : 'Private post? Add cookies (optional)'}
-          {!browserLoginAvailable && config.cookies === 'recommended' ? ' — often required for this site' : ''}
-        </button>
-        {cookiesOpen && (
-          <div className="mt-3">
-            <label htmlFor="download-cookies" className="text-sm text-zinc-400">
-              Cookies (cookies.txt contents, Netscape format)
-            </label>
-            <textarea
-              id="download-cookies"
-              ref={cookiesFieldRef}
-              value={cookiesText}
-              onChange={(e) => setCookiesText(e.target.value)}
-              disabled={busy}
-              rows={5}
-              spellCheck={false}
-              autoComplete="off"
-              data-1p-ignore
-              placeholder={'.instagram.com\tTRUE\t/\tTRUE\t1893456000\tname\tvalue'}
-              style={{ WebkitTextSecurity: showCookies ? 'none' : 'disc' } as CSSProperties}
-              className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-white focus:outline-none disabled:opacity-50"
-            />
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-              <button
-                type="button"
-                onClick={() => setShowCookies((s) => !s)}
-                className="text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-white"
-              >
-                {showCookies ? 'Hide' : 'Show'}
-              </button>
-              {cookiesText && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setCookiesText('')}
-                  className="text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-white disabled:opacity-40"
-                >
-                  Forget cookies
-                </button>
-              )}
-              <span className="text-zinc-500" aria-live="polite">
-                {cookieInfo.summary ?? (cookieInfo.error ? '' : 'Export cookies.txt from your browser and paste it here.')}
-              </span>
-            </div>
-            {cookieInfo.error && <p className="mt-1 text-sm text-red-300">{cookieInfo.error}</p>}
-            <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-              Use only your own account and content you have access to. Cookies stay in this tab's memory,
-              are sent only to the extractor for this job, and are deleted right after extraction. Closing
-              the tab clears them. Note: some sites flag sessions used from a different IP — a secondary
-              account is safer for testing.
-            </p>
-          </div>
-        )}
-      </div>
 
       {busy && (
         <div className="mt-5">

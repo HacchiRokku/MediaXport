@@ -156,22 +156,31 @@ async def _has_real_video(job) -> bool:
     return False
 
 
+_ERROR_PRIORITY = ["login_required", "cookies_invalid", "age_restricted", "private_or_unavailable", "rate_limited"]
+
+
 async def _first_success(job, argsets: list[list[str]], require_video: bool = False) -> None:
-    last: ApiError | None = None
+    errors: list[ApiError] = []
     for args in argsets:
         try:
             await _run(job, args)
         except ApiError as e:
-            last = e
+            errors.append(e)
             continue
         if not media_files(job.workdir):
-            last = ApiError("extractor_broken", "The extractor produced no files for this post.", 422)
+            errors.append(ApiError("extractor_broken", "The extractor produced no files for this post.", 422))
             continue
         if require_video and not await _has_real_video(job):
-            last = ApiError("no_video_stream", FINALIZE_ERRORS["no_video_stream"], 422)
+            errors.append(ApiError("no_video_stream", FINALIZE_ERRORS["no_video_stream"], 422))
             continue
         return
-    raise last or ApiError("extractor_broken", "Extraction failed.", 422)
+    # An actionable error from any engine (e.g. login_required) must not be
+    # masked by a generic failure from the fallback engine.
+    for code in _ERROR_PRIORITY:
+        for e in errors:
+            if e.code == code:
+                raise e
+    raise errors[-1] if errors else ApiError("extractor_broken", "Extraction failed.", 422)
 
 
 def _fetch_sync(url: str, headers: dict, cap: int) -> bytes:
@@ -389,7 +398,9 @@ async def _og_scrape(job) -> bool:
     cap = MAX_FILE_MB * 1024 * 1024
     extra = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "Referer": job.url}
     video = _meta_content(html, "og:video") or _meta_content(html, "og:video:url")
-    if video and ".m3u8" not in video.lower():
+    if video and ".m3u8" in video.lower():
+        return False  # let the engines handle HLS; never substitute a thumbnail
+    if video:
         ext = Path(urllib.parse.urlparse(video).path).suffix or ".mp4"
         dest = job.workdir / sanitize_filename(f"og_video{ext}")
         try:
@@ -555,7 +566,7 @@ async def _threads(job) -> None:
         await asyncio.to_thread(_download_sync, image, dest, cap)
         return
     if "login" in html.lower():
-        raise ApiError("login_required", "This post needs a logged-in session. Paste cookies.txt from your browser.", 422)
+        raise ApiError("login_required", "This post needs a logged-in session. Log in with browser and try again.", 422)
     raise ApiError("extractor_broken", "Threads is experimental and this post's media could not be found (carousels are not supported yet).", 422)
 
 
@@ -575,14 +586,23 @@ async def run_engine(job) -> None:
         gd = gallery_args(site, url, cookies, job.workdir)
         await _first_success(job, [yt, gd] if videoish else [gd, yt], require_video=videoish)
     elif site == "instagram":
-        if await _og_scrape(job):
-            return
         reelish = any(k in url for k in ("/reel/", "/reels/", "/tv/"))
-        await _first_success(
-            job,
-            [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)],
-            require_video=reelish,
+        # Anonymous gallery-dl always 401s on IG; yt-dlp handles public
+        # posts/reels without login. With an authorized session (cookies
+        # file present), gallery-dl first gets full carousels. The og:
+        # scrape is only a last-resort fallback (it can return a thumbnail
+        # for a video post, so it must never pre-empt the engines).
+        engines = (
+            [gallery_args(site, url, cookies, job.workdir), ytdlp_args(url, cookies)]
+            if cookies
+            else [ytdlp_args(url, cookies), gallery_args(site, url, cookies, job.workdir)]
         )
+        try:
+            await _first_success(job, engines, require_video=reelish)
+        except ApiError as eng_err:
+            if await _og_scrape(job):
+                return
+            raise eng_err
     elif site == "twitter":
         if await _twitter_direct(job):
             return
