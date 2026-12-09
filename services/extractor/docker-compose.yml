@@ -1,0 +1,21 @@
+services:
+  extractor:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      WORK_DIR: /data/tmp
+      COOKIE_DIR: /dev/shm/mediaxport
+      # Comma-separated browser origins allowed to call this API.
+      # Add your Vercel domain and Cloudflare Tunnel hostname here.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      # e.g. threads,instagram to disable a site without redeploying code.
+      DISABLED_SITES: ${DISABLED_SITES:-}
+    volumes:
+      - extractor-data:/data
+    tmpfs:
+      - /dev/shm:size=256m,mode=1777
+    restart: unless-stopped
+
+volumes:
+  extractor-data:

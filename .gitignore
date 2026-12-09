@@ -17,6 +17,11 @@ dist-ssr
 public/ffmpeg/
 public/gs/
 
+# Extractor service local state
+services/extractor/work/
+services/extractor/.venv/
+__pycache__/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
