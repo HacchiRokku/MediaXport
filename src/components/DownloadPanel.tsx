@@ -11,6 +11,7 @@ import {
   pollBrowserLogin,
   pollJob,
   probeBrowserLogin,
+  setServerOverride,
   startBrowserLogin,
   validateSiteUrl,
   type DownloadConfig,
@@ -52,6 +53,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
   const extJobIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const [serverDraft, setServerDraft] = useState('');
   const [browserLoginAvailable, setBrowserLoginAvailable] = useState<boolean | null>(null);
   const [authId, setAuthId] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<string | null>(null);
@@ -212,25 +214,32 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       if (ext === undefined) {
         ext = await probeExtension();
       }
-      if (ext) {
-        if (config.site === 'youtube' && !ext.hasYoutube) {
-          throw Object.assign(
-            new Error('YouTube downloading is in the full extension build — install it from GitHub Releases (store builds exclude YouTube).'),
-            { code: 'unsupported' },
-          );
-        }
+      const extCanServe = ext && !(config.site === 'youtube' && !ext.hasYoutube);
+      if (ext && extCanServe) {
         const id = crypto.randomUUID();
         extJobIdRef.current = id;
-        const extFiles = await extractViaExtension(config.site, normalized, config.format, (label, pct) => {
+        try {
+          const extFiles = await extractViaExtension(config.site, normalized, config.format, (label, pct) => {
+            if (!mountedRef.current) return;
+            setPhase('running');
+            setProgress(pct);
+            setProgressLabel(label);
+          });
+          extJobIdRef.current = null;
           if (!mountedRef.current) return;
-          setPhase('running');
-          setProgress(pct);
-          setProgressLabel(label);
-        });
-        extJobIdRef.current = null;
-        if (!mountedRef.current) return;
-        setFiles(extFiles.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob, savedExternally: f.savedExternally })));
-        setPhase('done');
+          setFiles(extFiles.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob, savedExternally: f.savedExternally })));
+          setPhase('done');
+          return;
+        } catch (e) {
+          extJobIdRef.current = null;
+          const code = (e as { code?: string }).code;
+          if (!(config.site === 'youtube' && code === 'unsupported' && extractorConfigured)) throw e;
+          // Extension lane can't do YouTube yet — fall through to the server lane below.
+        }
+      }
+      if (config.site === 'youtube' && ext && !ext.hasYoutube && !extractorConfigured) {
+        setError('YouTube downloading is in the full extension build — install it from GitHub Releases (store builds exclude YouTube).');
+        setPhase('error');
         return;
       }
 
@@ -333,13 +342,42 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       </form>
 
       {!extInfo && !extractorConfigured && config.site !== 'twitter' && (
-        <p className="mt-3 text-xs text-zinc-500">
+        <p className="mt-3 text-xs text-zinc-400">
           Install the mediaxport extension (Chrome Web Store / Firefox AMO, or the full build from{' '}
           <a className="underline underline-offset-4 hover:text-white" href="https://github.com/HacchiRokku/MediaXport/releases">
             GitHub Releases
           </a>
           ) to download from this site. X/Twitter works without it.
         </p>
+      )}
+
+      {!extInfo && (
+        <form
+          className="mt-2 flex flex-col gap-2 sm:flex-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setServerOverride(serverDraft.trim());
+            window.location.reload();
+          }}
+        >
+          <label htmlFor="mx-server-url" className="sr-only">
+            Extractor server URL
+          </label>
+          <input
+            id="mx-server-url"
+            type="url"
+            value={serverDraft}
+            onChange={(e) => setServerDraft(e.target.value)}
+            placeholder="Extractor server URL — paste a tunnel URL here (empty + save resets)"
+            className="min-w-0 flex-1 border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-white"
+          />
+          <button
+            type="submit"
+            className="border border-zinc-700 px-3 py-2 text-sm font-bold text-white hover:border-white focus-visible:outline-2 focus-visible:outline-white"
+          >
+            Use server
+          </button>
+        </form>
       )}
 
       {!extInfo && extractorConfigured && browserLoginAvailable === true && (
@@ -370,14 +408,14 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                 {authStatus === 'pending' ? 'Waiting for login in the browser window…' : 'Log in with browser (local only)'}
               </button>
               {authStatus === 'expired' && (
-                <span className="ml-3 text-sm text-zinc-500">Login expired — start again.</span>
+                <span className="ml-3 text-sm text-zinc-400">Login expired — start again.</span>
               )}
             </>
           )}
         </div>
       )}
       {!extInfo && extractorConfigured && browserLoginAvailable === false && (
-        <p className="mt-3 text-xs text-zinc-500">
+        <p className="mt-3 text-xs text-zinc-400">
           Browser login requires the extractor running natively on your computer (not Docker) —
           private posts aren&apos;t accessible in this setup. Public posts still work.
         </p>
@@ -437,7 +475,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
               >
                 <div className="min-w-0">
                   <p className="truncate font-bold text-white">{f.name}</p>
-                  <p className="text-sm text-zinc-500">
+                  <p className="text-sm text-zinc-400">
                     {f.kind} · {formatBytes(f.size)}
                     {f.savedExternally ? ' · saved by the extension to your Downloads folder' : ''}
                   </p>
@@ -459,7 +497,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
             ))}
           </ul>
           {jobId && allUrls && (
-            <p className="mt-3 text-xs text-zinc-500">
+            <p className="mt-3 text-xs text-zinc-400">
               Files are kept on the extractor for 30 minutes, then deleted.
             </p>
           )}

@@ -61,6 +61,10 @@ class JobManager:
         for child in list(config.WORK_DIR.iterdir()):
             if child.is_dir():
                 shutil.rmtree(child, ignore_errors=True)
+        if config.COOKIE_DIR.exists():
+            for child in list(config.COOKIE_DIR.iterdir()):
+                if child.is_dir():
+                    shutil.rmtree(child, ignore_errors=True)
         self._sweeper = asyncio.create_task(self._sweep_loop())
 
     async def stop(self) -> None:

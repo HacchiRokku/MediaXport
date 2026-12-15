@@ -12,8 +12,9 @@ const FAMILIES = ['carlito', 'caladea', 'arimo', 'tinos'] as const;
 
 function familyKeyFor(name?: string) {
   const n = (name ?? '').toLowerCase();
-  if (n.includes('cambria') || n.includes('georgia') || n.includes('garamond') || n.includes('serif') || n.includes('times')) return 'caladea';
+  if (n.includes('cambria') || n.includes('georgia') || n.includes('garamond') || n.includes('times')) return 'caladea';
   if (n.includes('arial') || n.includes('helvetica') || n.includes('sans')) return 'arimo';
+  if (n.includes('serif')) return 'caladea';
   return 'carlito';
 }
 
@@ -28,14 +29,16 @@ const cache = new Map<string, Promise<Uint8Array>>();
 
 async function loadFont(family: string, variant: string): Promise<Uint8Array> {
   const key = `${family}-${variant}`;
-  cache.set(
-    key,
-    (async () => {
-      const res = await fetch(`/fonts/ream/${family}-${variant}.ttf`);
-      if (!res.ok) throw new Error(`font ${key} unavailable (${res.status})`);
-      return new Uint8Array(await res.arrayBuffer());
-    })(),
-  );
+  if (!cache.has(key)) {
+    cache.set(
+      key,
+      (async () => {
+        const res = await fetch(`/fonts/ream/${family}-${variant}.ttf`);
+        if (!res.ok) throw new Error(`font ${key} unavailable (${res.status})`);
+        return new Uint8Array(await res.arrayBuffer());
+      })(),
+    );
+  }
   return cache.get(key)!;
 }
 

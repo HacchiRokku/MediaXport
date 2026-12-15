@@ -13,7 +13,6 @@ from pathlib import Path
 
 import websockets
 
-from .config import AUTH_BROWSER_LOCAL_ONLY
 from .security import ApiError
 from .sites import COOKIE_DOMAINS
 
@@ -76,8 +75,8 @@ def browser_available() -> bool:
 
 
 def require_loopback(headers, client_host: str | None) -> None:
-    if not AUTH_BROWSER_LOCAL_ONLY:
-        return
+    # Always loopback-only (no env opt-out): browser login spawns a headed
+    # browser on this host, so it must never be reachable remotely.
     forwarded = any(
         (headers.get(h) if hasattr(headers, "get") else None)
         for h in ("x-forwarded-for", "cf-connecting-ip")

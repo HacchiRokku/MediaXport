@@ -36,11 +36,19 @@ async def api_error_handler(_req: Request, exc: ApiError):
     return JSONResponse(status_code=exc.status, content={"code": exc.code, "message": exc.message})
 
 
+def client_ip(headers, client_host: str | None) -> str:
+    if config.TRUST_PROXY:
+        cf = headers.get("cf-connecting-ip") if hasattr(headers, "get") else None
+        if cf:
+            return cf.split(",")[0].strip()
+        xff = headers.get("x-forwarded-for") if hasattr(headers, "get") else None
+        if xff:
+            return xff.split(",")[0].strip()
+    return client_host or "unknown"
+
+
 def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    return client_ip(request.headers, request.client.host if request.client else None)
 
 
 @app.get("/health")

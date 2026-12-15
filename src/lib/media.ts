@@ -44,6 +44,7 @@ async function getFFmpeg() {
     });
     instance.on('log', ({ message }) => {
       logTail.push(message);
+      if (logTail.length > 200) logTail.splice(0, logTail.length - 200);
       console.debug('[ffmpeg]', message);
     });
     await instance.load({

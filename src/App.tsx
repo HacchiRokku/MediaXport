@@ -22,7 +22,9 @@ export default function App() {
 
   useEffect(() => {
     const onHash = () => {
-      setSelectedId(resolveHashId(window.location.hash.replace('#', '')));
+      const hash = window.location.hash.replace('#', '');
+      const id = hash === 'save-link' ? 'yt-mp4' : hash;
+      if (tools.some((t) => t.id === id)) setSelectedId(id);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -60,7 +62,7 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4">
         <section className="border-b border-zinc-800 py-14 sm:py-20">
-          <p className="text-sm text-zinc-500">$ whoami</p>
+          <p className="text-sm text-zinc-400">$ whoami</p>
           <h1 className="mt-3 text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl">
             Convert files.
             <br />
@@ -100,9 +102,9 @@ export default function App() {
                         aria-hidden="true"
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           extInfo
-                            ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                            ? 'bg-emerald-400'
                             : extInfo === null
-                              ? 'bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.9)]'
+                              ? 'bg-red-500'
                               : 'animate-pulse bg-zinc-500'
                         }`}
                       />
@@ -131,7 +133,7 @@ export default function App() {
                             : 'border-zinc-800 bg-zinc-950 hover:border-zinc-500'
                         }`}
                       >
-                        <span className="flex items-center justify-end text-xs text-zinc-500">
+                        <span className="flex items-center justify-end text-xs text-zinc-400">
                           <span>
                             {tool.from} → {tool.to}
                           </span>
@@ -149,7 +151,7 @@ export default function App() {
 
         <section id="convert" className="scroll-mt-20 border-t border-zinc-800 py-10">
           <h2 className="text-xl font-bold text-white">
-            ./{selected.id} <span className="font-normal text-zinc-500">— {selected.label}</span>
+            ./{selected.id} <span className="font-normal text-zinc-400">— {selected.label}</span>
           </h2>
           <div className="mt-4">
             {selected.download ? (
@@ -187,7 +189,7 @@ export default function App() {
       <footer className="border-t border-zinc-800">
         <div
           id="source"
-          className="mx-auto flex max-w-6xl scroll-mt-24 flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-zinc-500"
+          className="mx-auto flex max-w-6xl scroll-mt-24 flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-zinc-400"
         >
           <p>
             © {YEAR} mediaxport · OpenMono/substitute fonts (OFL) · FFmpeg core + Ghostscript (AGPL)

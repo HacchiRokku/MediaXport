@@ -377,7 +377,10 @@ async def _reddit_direct(job) -> bool:
             url = url.replace("&amp;", "&")
             ext = Path(urllib.parse.urlparse(url).path).suffix or ".jpg"
             dest = job.workdir / sanitize_filename(f"reddit_{mid}{ext}")
-            await asyncio.to_thread(_download_sync, url, dest, cap)
+            try:
+                await asyncio.to_thread(_download_sync, url, dest, cap)
+            except Exception:
+                continue
             count += 1
         return count > 0
     dest_url = post.get("url_overridden_by_dest", "")
@@ -385,7 +388,10 @@ async def _reddit_direct(job) -> bool:
         src = dest_url.replace("&amp;", "&")
         ext = Path(urllib.parse.urlparse(src).path).suffix or ".jpg"
         dest = job.workdir / sanitize_filename(f"reddit_{post.get('id', 'post')}{ext}")
-        await asyncio.to_thread(_download_sync, src, dest, cap)
+        try:
+            await asyncio.to_thread(_download_sync, src, dest, cap)
+        except Exception:
+            return False
         return True
     return False
 
@@ -423,7 +429,7 @@ def _meta_content(html: str, prop: str) -> str | None:
     return m.group(1).replace("&amp;", "&") if m else None
 
 
-async def _og_scrape(job) -> bool:
+async def _og_scrape(job, require_video: bool = False) -> bool:
     """Public FB/IG posts: og:video/og:image via crawler UA, no login.
 
     Only attempted without cookies (engines with cookies get full posts).
@@ -451,6 +457,8 @@ async def _og_scrape(job) -> bool:
             return True
         except Exception:
             return False
+    if require_video:
+        return False  # never satisfy a video job with a thumbnail
     image = _meta_content(html, "og:image")
     if image:
         ext = Path(urllib.parse.urlparse(image).path).suffix or ".jpg"
@@ -518,7 +526,10 @@ async def _twitter_direct(job) -> bool:
     count = 0
     for i, (url, ext) in enumerate(items[:100]):
         dest = job.workdir / sanitize_filename(f"tweet_{m.group(1)}_{i}{ext}")
-        await asyncio.to_thread(_download_sync, url, dest, cap)
+        try:
+            await asyncio.to_thread(_download_sync, url, dest, cap)
+        except Exception:
+            continue
         count += 1
     return count > 0
 
@@ -567,7 +578,10 @@ async def _pixiv_public(job) -> bool:
     for i, url in enumerate(urls[:100]):
         ext = Path(urllib.parse.urlparse(url).path).suffix or ".jpg"
         dest = job.workdir / sanitize_filename(f"pixiv_{illust_id}_p{i}{ext}")
-        await asyncio.to_thread(_download_sync, url, dest, cap, {"Referer": "https://www.pixiv.net/"})
+        try:
+            await asyncio.to_thread(_download_sync, url, dest, cap, {"Referer": "https://www.pixiv.net/"})
+        except Exception:
+            continue
         count += 1
     return count > 0
 
@@ -608,7 +622,8 @@ async def _threads(job) -> None:
         dest = job.workdir / sanitize_filename(f"threads_image{ext}")
         await asyncio.to_thread(_download_sync, image, dest, cap)
         return
-    if "login" in html.lower():
+    low = html.lower()
+    if "/accounts/login" in low or "checkpoint" in low or "log in to continue" in low:
         raise ApiError("login_required", "This post needs a logged-in session. Log in with browser and try again.", 422)
     raise ApiError("extractor_broken", "Threads is experimental and this post's media could not be found (carousels are not supported yet).", 422)
 
@@ -622,12 +637,15 @@ async def run_engine(job) -> None:
         if not await _reddit_direct(job):
             await _run(job, ytdlp_args(url, cookies))
     elif site == "facebook":
-        if await _og_scrape(job):
-            return
         videoish = any(k in url for k in ("/videos/", "/reel/", "watch"))
         yt = ytdlp_args(url, cookies)
         gd = gallery_args(site, url, cookies, job.workdir)
-        await _first_success(job, [yt, gd] if videoish else [gd, yt], require_video=videoish)
+        try:
+            await _first_success(job, [yt, gd] if videoish else [gd, yt], require_video=videoish)
+        except ApiError as eng_err:
+            if await _og_scrape(job, require_video=videoish):
+                return
+            raise eng_err
     elif site == "instagram":
         reelish = any(k in url for k in ("/reel/", "/reels/", "/tv/"))
         # yt-dlp first (works anonymously for public posts and with an
@@ -642,7 +660,7 @@ async def run_engine(job) -> None:
         try:
             await _first_success(job, engines, require_video=reelish)
         except ApiError as eng_err:
-            if await _og_scrape(job):
+            if await _og_scrape(job, require_video=reelish):
                 return
             raise eng_err
     elif site == "twitter":

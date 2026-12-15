@@ -7,10 +7,15 @@ Convert files locally in your browser — no uploads, no accounts.
 - **Office:** DOCX / XLSX / PPTX → PDF (pure-TS `reamkit`, self-hosted substitute fonts)
 - **Adobe:** PS/EPS → PDF (Ghostscript WASM) and PSD → PDF (flattened composite) as separate tools
 - **Social downloads:** YouTube (MP4/MP3), Facebook, Instagram, X/Twitter, Reddit,
-  Threads (beta), TikTok, and Pixiv posts via a small local extractor service
-  (`services/extractor/`, yt-dlp + gallery-dl). Public posts usually need no
-  login; private posts need an authorized session (browser login on native
-  installs) — see below
+  Threads (beta), TikTok, and Pixiv posts. With the browser extension
+  (`extension/`, loaded unpacked or from the stores) extraction + downloading
+  happen locally in your browser with your own logged-in sessions — no server
+  needed (X also works extension-free via fxtwitter). Without the extension,
+  the same tools fall back to a small local extractor service
+  (`services/extractor/`, yt-dlp + gallery-dl); YouTube currently uses that
+  server lane. Public posts usually need no login; private posts need an
+  authorized session (extension uses your browser profile; server lane offers
+  browser login on native installs) — see below
 
 Deferred past MVP: PDF → DOCX/XLSX/PPTX (lossy extraction).
 
@@ -45,6 +50,7 @@ cd services/extractor
 docker compose up --build        # http://localhost:8000
 # or without Docker: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 #   .venv/bin/python -m uvicorn app.main:app --port 8000
+#   (native YouTube JS challenges also need Deno or Node on PATH)
 ```
 
 Point the frontend at it via `.env.local` (local) or Vercel env (production):
@@ -59,6 +65,11 @@ and creating a tunnel), set `VITE_EXTRACTOR_URL` to that hostname, add your site
 domain to the extractor's `ALLOWED_ORIGINS`, and rebuild/redeploy the frontend.
 Jobs/files only exist while the machine and tunnel are up. Bump the pinned
 yt-dlp/gallery-dl versions in `requirements.txt` monthly or when a site breaks.
+
+Quick-tunnel hostnames change on every restart — prefer a **named tunnel**
+(stable hostname). If you do use a quick tunnel, point the site at the new
+hostname without rebuilding: open the site once with `?server=https://<new-host>`
+(persisted in your browser), or use the server override in the download panel.
 
 **Private posts:** private content is only visible to a logged-in session of an
 authorized account — there is no cookie-free way around that. On native (venv)
@@ -81,7 +92,7 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
   site, and gallery-dl (GPL-2.0) runs in the extractor, so the corresponding source
   must be offered (footer link + this public repo, sufficient build instructions to
   rebuild the artifact). The extractor service is part of the same program.
-- Optional kill switch for the proxy: set env `DISABLE_FETCH_PROXY=1`.
+- Optional kill switch for the extractor: set env `DISABLE_EXTRACTOR=1` (all `/jobs` endpoints return 503).
 
 ## How the pieces fit
 

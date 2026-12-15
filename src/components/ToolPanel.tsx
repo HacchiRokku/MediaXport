@@ -81,7 +81,8 @@ export function ToolPanel({ tool }: Props) {
     }
     setProgress(null);
     setRunning(false);
-    setQueue([]);
+    const doneIds = new Set(snapshot.map((q) => q.id));
+    setQueue((prev) => prev.filter((q) => !doneIds.has(q.id)));
   }
 
   return (
@@ -115,14 +116,14 @@ export function ToolPanel({ tool }: Props) {
           {queue.map((q) => (
             <li key={q.id} className="flex items-center justify-between px-3 py-2 text-sm">
               <span className="truncate text-zinc-200">
-                {q.file.name} <span className="text-zinc-500">({formatBytes(q.file.size)})</span>
+                {q.file.name} <span className="text-zinc-400">({formatBytes(q.file.size)})</span>
               </span>
               <button
                 type="button"
                 disabled={running}
                 aria-label={`Remove ${q.file.name}`}
                 onClick={() => setQueue((prev) => prev.filter((x) => x.id !== q.id))}
-                className="px-2 text-zinc-500 hover:text-white disabled:opacity-40"
+                className="px-2 text-zinc-400 hover:text-white disabled:opacity-40"
               >
                 ×
               </button>
@@ -182,7 +183,7 @@ export function ToolPanel({ tool }: Props) {
             Clear
           </button>
         )}
-        <span className="text-sm text-zinc-500">No uploads — conversion happens in this tab.</span>
+        <span className="text-sm text-zinc-400">No uploads — conversion happens in this tab.</span>
       </div>
 
       {results.length > 0 && (
@@ -194,7 +195,7 @@ export function ToolPanel({ tool }: Props) {
             >
               <div className="min-w-0">
                 <p className="truncate font-bold text-white">{r.filename}</p>
-                <p className="text-sm text-zinc-500">
+                <p className="text-sm text-zinc-400">
                   from {r.sourceName} · {formatBytes(r.blob.size)}
                   {r.note ? ` · ${r.note}` : ''}
                 </p>

@@ -16,6 +16,41 @@ class ApiError(Exception):
         self.status = status
 
 
+def _path_allowed(site: str, host: str, path: str) -> bool:
+    seg = [s for s in path.split("/") if s]
+    if site == "youtube":
+        if host == "youtu.be":
+            return len(seg) == 1
+        return bool(seg) and seg[0] in ("watch", "shorts", "live", "embed", "v")
+    if site == "instagram":
+        return len(seg) >= 2 and seg[0] in ("p", "reel", "reels", "tv")
+    if site == "facebook":
+        if host == "fb.watch":
+            return len(seg) >= 1
+        if seg and seg[0] in ("watch", "videos", "reel", "reels", "photo", "posts", "permalink"):
+            return True
+        if len(seg) == 1:
+            return False  # bare profile page
+        return len(seg) >= 2 and seg[1] in ("posts", "videos", "reel", "reels", "photos")
+    if site == "twitter":
+        return "status" in seg and seg.index("status") + 1 < len(seg) and seg[seg.index("status") + 1].isdigit()
+    if site == "reddit":
+        if host in ("redd.it", "v.redd.it"):
+            return len(seg) >= 1
+        return "comments" in seg
+    if site == "threads":
+        return "post" in seg
+    if site == "tiktok":
+        if host in ("vm.tiktok.com", "vt.tiktok.com"):
+            return len(seg) >= 1
+        return "video" in seg or "photo" in seg
+    if site == "pixiv":
+        if host == "pixiv.me":
+            return len(seg) >= 1
+        return "artworks" in seg
+    return True
+
+
 def validate_url(site: str, raw: str) -> str:
     if site not in SITE_HOSTS:
         raise ApiError("unsupported_site", f"Unknown site: {site}")
@@ -45,6 +80,11 @@ def validate_url(site: str, raw: str) -> str:
         pass
     for allowed in SITE_HOSTS[site]:
         if host == allowed or host.endswith("." + allowed):
+            if not _path_allowed(site, host, url.path):
+                raise ApiError(
+                    "invalid_url",
+                    f"That doesn't look like a {site} post link — paste a direct post, video, or artwork link.",
+                )
             return url.geturl()
     raise ApiError("host_mismatch", f"This tool only accepts {site} links (got {host})")
 

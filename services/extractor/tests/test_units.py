@@ -307,10 +307,60 @@ def test_require_loopback():
         require_loopback({}, "203.0.113.9")
 
 
-def test_require_loopback_disabled_via_config(monkeypatch):
-    import app.auth as auth_mod
-    monkeypatch.setattr(auth_mod, "AUTH_BROWSER_LOCAL_ONLY", False)
-    auth_mod.require_loopback({"cf-connecting-ip": "203.0.113.9"}, "203.0.113.9")  # no raise
+@pytest.mark.parametrize("site,url", [
+    ("youtube", "https://www.youtube.com/@somechannel"),
+    ("youtube", "https://www.youtube.com/channel/UC123"),
+    ("youtube", "https://www.youtube.com/results?search_query=cats"),
+    ("instagram", "https://www.instagram.com/someuser/"),
+    ("facebook", "https://www.facebook.com/someuser"),
+    ("facebook", "https://www.facebook.com/profile.php?id=123"),
+    ("twitter", "https://x.com/someuser"),
+    ("reddit", "https://www.reddit.com/user/someuser/"),
+    ("tiktok", "https://www.tiktok.com/@someuser"),
+    ("threads", "https://www.threads.net/@someuser"),
+    ("pixiv", "https://www.pixiv.net/en/users/123"),
+])
+def test_validate_url_rejects_profile_pages(site, url):
+    with pytest.raises(ApiError) as e:
+        validate_url(site, url)
+    assert e.value.code == "invalid_url"
+
+
+@pytest.mark.parametrize("site,url", [
+    ("youtube", "https://www.youtube.com/shorts/abc123"),
+    ("youtube", "https://www.youtube.com/live/abc123"),
+    ("instagram", "https://www.instagram.com/reel/AbC123/"),
+    ("instagram", "https://www.instagram.com/p/AbC123/"),
+    ("facebook", "https://www.facebook.com/watch?v=123"),
+    ("facebook", "https://www.facebook.com/someuser/posts/pfbid123"),
+    ("facebook", "https://fb.watch/abc123/"),
+    ("twitter", "https://x.com/NASA/status/2042756933686337713"),
+    ("reddit", "https://www.reddit.com/r/pics/comments/abc/title/"),
+    ("reddit", "https://redd.it/abc123"),
+    ("tiktok", "https://www.tiktok.com/@user/video/123"),
+    ("tiktok", "https://vm.tiktok.com/abc123/"),
+    ("threads", "https://www.threads.net/@user/post/abc123"),
+    ("pixiv", "https://www.pixiv.net/en/artworks/60483553"),
+])
+def test_validate_url_accepts_post_shapes(site, url):
+    assert validate_url(site, url) == url
+
+
+def test_client_ip_ignores_spoofed_xff_without_trust_proxy(monkeypatch):
+    from app import config
+    from app.main import client_ip
+    monkeypatch.setattr(config, "TRUST_PROXY", False)
+    headers = {"x-forwarded-for": "203.0.113.9", "cf-connecting-ip": "198.51.100.7"}
+    assert client_ip(headers, "127.0.0.1") == "127.0.0.1"
+
+
+def test_client_ip_honors_cf_only_with_trust_proxy(monkeypatch):
+    from app import config
+    from app.main import client_ip
+    monkeypatch.setattr(config, "TRUST_PROXY", True)
+    assert client_ip({"cf-connecting-ip": "198.51.100.7"}, "127.0.0.1") == "198.51.100.7"
+    assert client_ip({"x-forwarded-for": "203.0.113.9, 10.0.0.1"}, "127.0.0.1") == "203.0.113.9"
+    assert client_ip({}, "127.0.0.1") == "127.0.0.1"
 
 
 def test_cookies_to_netscape_and_required():

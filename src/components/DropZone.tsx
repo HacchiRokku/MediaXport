@@ -52,7 +52,7 @@ export function DropZone({ accept, label, onFiles }: Props) {
         }}
       />
       <p className="text-lg text-white">{label}</p>
-      <p className="mt-2 text-sm text-zinc-500">
+      <p className="mt-2 text-sm text-zinc-400">
         Drag &amp; drop, click to browse, or paste (Ctrl/Cmd+V) — files stay on this device.
       </p>
     </div>

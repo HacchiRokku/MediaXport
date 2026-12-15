@@ -32,8 +32,36 @@ export interface JobStatus {
   files: JobFile[];
 }
 
-const BASE = (import.meta.env.VITE_EXTRACTOR_URL as string | undefined)?.replace(/\/$/, '');
+function resolveBase(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('server');
+    if (q) {
+      const u = new URL(q.startsWith('http') ? q : `https://${q}`);
+      localStorage.setItem('mx-server', u.origin);
+      return u.origin;
+    }
+    const saved = localStorage.getItem('mx-server');
+    if (saved) return saved.replace(/\/$/, '');
+  } catch {
+    // non-browser context (tests) — fall through to build-time env
+  }
+  const env = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_EXTRACTOR_URL;
+  return env?.replace(/\/$/, '') ?? '';
+}
+
+const BASE = resolveBase();
 export const extractorConfigured = Boolean(BASE);
+
+/** Persist a server override (takes effect on next page load). */
+export function setServerOverride(url: string): void {
+  try {
+    if (url) localStorage.setItem('mx-server', url.replace(/\/$/, ''));
+    else localStorage.removeItem('mx-server');
+  } catch {
+    // storage unavailable — ignore
+  }
+}
 
 export const ERROR_MESSAGES: Record<string, string> = {
   login_required: 'This post needs a logged-in session. Use "Log in with browser" above and try again.',

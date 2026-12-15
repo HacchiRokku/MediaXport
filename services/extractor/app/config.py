@@ -31,7 +31,10 @@ MAX_FILES = _int("MAX_FILES", 100)
 JOB_TIMEOUT_SEC = _int("JOB_TIMEOUT_SEC", 600)
 MAX_CONCURRENT = _int("MAX_CONCURRENT", 3)
 
-AUTH_BROWSER_LOCAL_ONLY = os.getenv("AUTH_BROWSER_LOCAL_ONLY", "1") != "0"
+# Only honor CF-Connecting-IP / X-Forwarded-For when the service sits behind
+# a trusted proxy (Cloudflare Tunnel). Direct exposure must not trust them:
+# any client could spoof XFF to dodge per-IP rate limits.
+TRUST_PROXY = os.getenv("TRUST_PROXY") == "1"
 
 TRANSCODE_MAX_MB = _int("TRANSCODE_MAX_MB", 250)
 TRANSCODE_TIMEOUT_SEC = _int("TRANSCODE_TIMEOUT_SEC", 180)
