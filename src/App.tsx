@@ -3,6 +3,7 @@ import { Header } from './components/Header';
 import { DownloadPanel } from './components/DownloadPanel';
 import { ToolPanel } from './components/ToolPanel';
 import { tools, type Tool } from './tools';
+import { parseExtInfoDetail, probeExtension, type ExtInfo } from './lib/extensionBridge';
 
 function resolveHashId(hash: string): string {
   const id = hash === 'save-link' ? 'yt-mp4' : hash; // old generic-link bookmarks
@@ -25,6 +26,24 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const [extInfo, setExtInfo] = useState<ExtInfo | null | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    void probeExtension().then((info) => {
+      if (!cancelled) setExtInfo(info);
+    });
+    const onReady = (e: Event) => {
+      const detail = parseExtInfoDetail((e as CustomEvent).detail);
+      if (detail) setExtInfo(detail);
+    };
+    window.addEventListener('mediaxport:ext-ready', onReady);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('mediaxport:ext-ready', onReady);
+    };
   }, []);
 
   const selected = tools.find((t) => t.id === selectedId) ?? tools[0];
@@ -69,7 +88,34 @@ export default function App() {
             if (!groupTools.length) return null;
             return (
               <div key={group} className="mt-8 first:mt-4">
-                <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-400">{group}</h3>
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-400">{group}</h3>
+                  {group === 'Download' && (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-950 px-3 py-1 text-xs"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          extInfo
+                            ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                            : extInfo === null
+                              ? 'bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.9)]'
+                              : 'animate-pulse bg-zinc-500'
+                        }`}
+                      />
+                      <span className={extInfo ? 'text-emerald-300' : extInfo === null ? 'text-red-300' : 'text-zinc-400'}>
+                        {extInfo
+                          ? `Extension detected · ${extInfo.build} build`
+                          : extInfo === null
+                            ? 'Extension not installed'
+                            : 'Checking for extension…'}
+                      </span>
+                    </span>
+                  )}
+                </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {groupTools.map((tool) => {
                     const active = tool.id === selected.id;
@@ -107,7 +153,7 @@ export default function App() {
           </h2>
           <div className="mt-4">
             {selected.download ? (
-              <DownloadPanel key={selected.id} config={selected.download} />
+              <DownloadPanel key={selected.id} config={selected.download} extInfo={extInfo} />
             ) : (
               <ToolPanel key={selected.id} tool={selected} />
             )}

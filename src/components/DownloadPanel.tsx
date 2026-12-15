@@ -18,7 +18,6 @@ import {
 import {
   cancelExtensionJob,
   extractViaExtension,
-  parseExtInfoDetail,
   probeExtension,
   type ExtInfo,
 } from '../lib/extensionBridge';
@@ -27,6 +26,7 @@ import { createZipStore } from '../lib/zip';
 
 interface Props {
   config: DownloadConfig;
+  extInfo?: ExtInfo | null;
 }
 
 type Phase = 'idle' | 'submitting' | 'queued' | 'running' | 'done' | 'error';
@@ -40,7 +40,7 @@ interface PanelFile {
   savedExternally?: boolean;
 }
 
-export function DownloadPanel({ config }: Props) {
+export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
   const [url, setUrl] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<number | null>(null);
@@ -57,20 +57,12 @@ export function DownloadPanel({ config }: Props) {
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const authIdRef = useRef<string | null>(null);
   const authTimerRef = useRef<number | null>(null);
-  const [extInfo, setExtInfo] = useState<ExtInfo | null | undefined>(undefined);
+  const extInfo = extInfoProp;
 
   const busy = phase === 'submitting' || phase === 'queued' || phase === 'running';
 
   useEffect(() => {
     mountedRef.current = true;
-    void probeExtension().then((info) => {
-      if (mountedRef.current) setExtInfo(info);
-    });
-    const onReady = (e: Event) => {
-      const detail = parseExtInfoDetail((e as CustomEvent).detail);
-      if (detail) setExtInfo(detail);
-    };
-    window.addEventListener('mediaxport:ext-ready', onReady);
     if (extractorConfigured) {
       void probeBrowserLogin().then((v) => {
         if (mountedRef.current) setBrowserLoginAvailable(v);
@@ -78,7 +70,6 @@ export function DownloadPanel({ config }: Props) {
     }
     return () => {
       mountedRef.current = false;
-      window.removeEventListener('mediaxport:ext-ready', onReady);
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       if (authTimerRef.current !== null) window.clearTimeout(authTimerRef.current);
       if (jobIdRef.current) deleteJob(jobIdRef.current, true);
@@ -220,7 +211,6 @@ export function DownloadPanel({ config }: Props) {
       let ext = extInfo;
       if (ext === undefined) {
         ext = await probeExtension();
-        if (mountedRef.current) setExtInfo(ext);
       }
       if (ext) {
         if (config.site === 'youtube' && !ext.hasYoutube) {
@@ -310,18 +300,6 @@ export function DownloadPanel({ config }: Props) {
       <p className="mb-4 border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-400">
         {config.help}
         {config.beta ? ' Experimental — may break when the site changes.' : ''}
-      </p>
-
-      <p className="mb-3 text-xs text-zinc-500" aria-live="polite">
-        {extInfo
-          ? `Extension detected (${extInfo.build} build${extInfo.hasYoutube ? ', with YouTube' : ', no YouTube in this build'}).`
-          : extInfo === null
-            ? config.site === 'twitter'
-              ? 'No extension detected — X/Twitter downloads still work here.'
-              : extractorConfigured
-                ? 'No extension detected — using the local extractor server.'
-                : 'No extension detected — install it to download from this site.'
-            : 'Checking for the mediaxport extension…'}
       </p>
 
       <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row">
