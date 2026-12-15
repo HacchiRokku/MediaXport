@@ -36,14 +36,16 @@ const ports = new Map<string, ReturnType<typeof browser.runtime.connect>>();
 
 window.addEventListener('message', (e: MessageEvent) => {
   if (e.source !== window) return;
-  const data = e.data as { __mxExt?: boolean; type?: string; jobId?: string; site?: string; url?: string; format?: string } | null;
+  const data = e.data as { __mxExt?: boolean; type?: string; jobId?: string; site?: string; url?: string; format?: string; items?: unknown } | null;
   if (!data || data.__mxExt !== true || !data.jobId) return;
   if (data.type === 'mx:cancel') {
     ports.get(data.jobId)?.disconnect();
     ports.delete(data.jobId);
     return;
   }
-  if (data.type !== 'mx:extract') return;
+  const forwarded: Record<string, string> = { 'mx:extract': 'extract', 'mx:preview': 'preview', 'mx:download': 'download' };
+  const swType = data.type ? forwarded[data.type] : undefined;
+  if (!swType) return;
   const port = browser.runtime.connect({ name: `mx-${data.jobId}` });
   ports.set(data.jobId, port);
   port.onDisconnect.addListener(() => ports.delete(data.jobId as string));
@@ -55,5 +57,5 @@ window.addEventListener('message', (e: MessageEvent) => {
       window.postMessage({ __mxExt: true, ...(m as Record<string, unknown>) }, e.origin);
     }
   });
-  port.postMessage({ type: 'extract', jobId: data.jobId, site: data.site, url: data.url, format: data.format });
+  port.postMessage({ type: swType, jobId: data.jobId, site: data.site, url: data.url, format: data.format, items: data.items });
 });

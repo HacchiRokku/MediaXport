@@ -116,12 +116,14 @@ function toBase64(buf: Uint8Array): string {
   return btoa(s);
 }
 
-async function runJob(port: Port, jobId: string, site: SiteId, url: string, signal?: AbortSignal): Promise<void> {
-  const post = (msg: Record<string, unknown>) => port.postMessage({ jobId, ...msg });
+async function extractItems(site: SiteId, url: string): Promise<MediaItem[]> {
   const extractor = EXTRACTORS[site];
   if (!extractor) throw new ExtractorError('unsupported', 'Unknown site.');
-  post({ type: 'progress', label: 'Reading the post…' });
-  const items = await extractor(makeCtx(), url);
+  return extractor(makeCtx(), url);
+}
+
+async function downloadJob(port: Port, jobId: string, items: MediaItem[], signal?: AbortSignal): Promise<void> {
+  const post = (msg: Record<string, unknown>) => port.postMessage({ jobId, ...msg });
   const files: OutFile[] = [];
   const failures: ExtractorError[] = [];
   for (let i = 0; i < items.length; i++) {
@@ -194,6 +196,24 @@ async function runJob(port: Port, jobId: string, site: SiteId, url: string, sign
   port.postMessage({ type: 'done', jobId, files });
 }
 
+async function runJob(port: Port, jobId: string, site: SiteId, url: string, signal?: AbortSignal): Promise<void> {
+  port.postMessage({ type: 'progress', jobId, label: 'Reading the post…' });
+  const items = await extractItems(site, url);
+  await downloadJob(port, jobId, items, signal);
+}
+
+function validItems(v: unknown): MediaItem[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 500) return null;
+  const out: MediaItem[] = [];
+  for (const raw of v) {
+    const it = raw as Partial<MediaItem> & { name?: unknown };
+    const filename = typeof it?.filename === 'string' ? it.filename : typeof it?.name === 'string' ? it.name : null;
+    if (typeof it?.url !== 'string' || !it.url.startsWith('http') || !filename || typeof it.kind !== 'string') return null;
+    out.push({ url: it.url, filename, kind: it.kind as MediaItem['kind'] });
+  }
+  return out;
+}
+
 const controllers = new Map<string, AbortController>();
 
 browser.runtime.onConnect.addListener((port) => {
@@ -204,11 +224,28 @@ browser.runtime.onConnect.addListener((port) => {
     controllers.delete(jobId);
   });
   port.onMessage.addListener((msg: unknown) => {
-    const m = msg as { type?: string; jobId?: string; site?: SiteId; url?: string };
-    if (m.type !== 'extract' || !m.jobId || !m.site || !m.url) return;
+    const m = msg as { type?: string; jobId?: string; site?: SiteId; url?: string; items?: unknown };
+    if (m.type !== 'extract' && m.type !== 'preview' && m.type !== 'download') return;
+    if (!m.jobId) return;
+    if (m.type !== 'download' && (!m.site || !m.url)) return;
     const ac = new AbortController();
     controllers.set(m.jobId, ac);
-    void runJob(port, m.jobId, m.site, m.url, ac.signal)
+    const job: Promise<void> =
+      m.type === 'preview'
+        ? (async () => {
+            port.postMessage({ type: 'progress', jobId: m.jobId, label: 'Reading the post…' });
+            const items = await extractItems(m.site as SiteId, m.url as string);
+            const preview = items.map((i) => ({ name: sanitizeFilename(i.filename), kind: i.kind, url: i.url }));
+            port.postMessage({ type: 'preview', jobId: m.jobId, items: preview });
+          })()
+        : m.type === 'download'
+          ? (async () => {
+              const items = validItems(m.items);
+              if (!items) throw new ExtractorError('extractor_broken', 'Nothing selected to download.');
+              await downloadJob(port, m.jobId as string, items, ac.signal);
+            })()
+          : runJob(port, m.jobId, m.site as SiteId, m.url as string, ac.signal);
+    void job
       .finally(() => controllers.delete(m.jobId as string))
       .catch((e: unknown) => {
       const code = e instanceof ExtractorError ? e.code : 'extractor_broken';

@@ -18,9 +18,11 @@ import {
 } from '../lib/extractor';
 import {
   cancelExtensionJob,
-  extractViaExtension,
+  downloadViaExtension,
+  previewViaExtension,
   probeExtension,
   type ExtInfo,
+  type ExtPreviewItem,
 } from '../lib/extensionBridge';
 import { extractXDirect } from '../lib/xDirect';
 import { createZipStore } from '../lib/zip';
@@ -30,7 +32,11 @@ interface Props {
   extInfo?: ExtInfo | null;
 }
 
-type Phase = 'idle' | 'submitting' | 'queued' | 'running' | 'done' | 'error';
+type Phase = 'idle' | 'submitting' | 'queued' | 'running' | 'preview' | 'done' | 'error';
+
+interface PreviewItem extends ExtPreviewItem {
+  selected: boolean;
+}
 
 interface PanelFile {
   name: string;
@@ -53,6 +59,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
   const extJobIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const [previewItems, setPreviewItems] = useState<PreviewItem[]>([]);
   const [serverDraft, setServerDraft] = useState('');
   const [browserLoginAvailable, setBrowserLoginAvailable] = useState<boolean | null>(null);
   const [authId, setAuthId] = useState<string | null>(null);
@@ -196,6 +203,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
     if (busy) return;
     setError(null);
     setFiles([]);
+    setPreviewItems([]);
     setProgress(null);
     setProgressLabel(null);
     if (jobIdRef.current) deleteJob(jobIdRef.current, true);
@@ -225,7 +233,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
         const id = crypto.randomUUID();
         extJobIdRef.current = id;
         try {
-          const extFiles = await extractViaExtension(config.site, normalized, config.format, (label, pct) => {
+          const items = await previewViaExtension(config.site, normalized, config.format, (label, pct) => {
             if (!mountedRef.current) return;
             setPhase('running');
             setProgress(pct);
@@ -233,8 +241,8 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
           }, id);
           extJobIdRef.current = null;
           if (!mountedRef.current) return;
-          setFiles(extFiles.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob, savedExternally: f.savedExternally })));
-          setPhase('done');
+          setPreviewItems(items.map((i) => ({ ...i, selected: true })));
+          setPhase('preview');
           return;
         } catch (e) {
           extJobIdRef.current = null;
@@ -300,6 +308,36 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
     setProgress(null);
     setProgressLabel(null);
     setFiles([]);
+    setPreviewItems([]);
+  }
+
+  async function downloadSelected() {
+    const chosen = previewItems.filter((i) => i.selected);
+    if (!chosen.length || busy) return;
+    setError(null);
+    setPhase('submitting');
+    const id = crypto.randomUUID();
+    extJobIdRef.current = id;
+    try {
+      const extFiles = await downloadViaExtension(
+        chosen.map((i) => ({ name: i.name, kind: i.kind, url: i.url })),
+        (label, pct) => {
+          if (!mountedRef.current) return;
+          setPhase('running');
+          setProgress(pct);
+          setProgressLabel(label);
+        },
+        id,
+      );
+      extJobIdRef.current = null;
+      if (!mountedRef.current) return;
+      setFiles(extFiles.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob, savedExternally: f.savedExternally })));
+      setPreviewItems([]);
+      setPhase('done');
+    } catch (e) {
+      extJobIdRef.current = null;
+      failWith(e);
+    }
   }
 
   async function downloadZip() {
@@ -315,6 +353,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
     config.format === 'mp3' ? 'Download MP3' : config.format === 'mp4' ? 'Download MP4' : 'Download';
   const allBlobs = files.length > 0 && files.every((f) => f.blob);
   const allUrls = files.length > 0 && files.every((f) => f.url);
+  const selectedCount = previewItems.filter((i) => i.selected).length;
 
   return (
     <div>
@@ -451,6 +490,84 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
           <p className="mt-2 text-sm text-zinc-400">
             {progressLabel ?? (phase === 'queued' ? 'Queued…' : progress !== null ? `Downloading… ${Math.round(progress)}%` : 'Extracting from the source site…')}
           </p>
+        </div>
+      )}
+
+      {phase === 'preview' && previewItems.length > 0 && (
+        <div className="mt-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={() => void downloadSelected()}
+              className="bg-white px-4 py-2 text-sm font-bold text-black hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Download selected ({selectedCount} of {previewItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewItems((prev) => prev.map((i) => ({ ...i, selected: true })))}
+              className="border border-zinc-700 px-3 py-2 text-sm text-zinc-200 hover:border-white"
+            >
+              Select all
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewItems((prev) => prev.map((i) => ({ ...i, selected: false })))}
+              className="border border-zinc-700 px-3 py-2 text-sm text-zinc-200 hover:border-white"
+            >
+              Select none
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewItems([]);
+                setPhase('idle');
+              }}
+              className="px-3 py-2 text-sm text-zinc-400 hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+          <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-live="polite">
+            {previewItems.map((item, idx) => (
+              <li key={`${item.url}-${idx}`} className="border border-zinc-800 bg-zinc-950">
+                <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-zinc-900">
+                  {item.kind === 'video' ? (
+                    <video src={item.url} controls preload="metadata" className="max-h-full w-full object-contain" />
+                  ) : item.kind === 'image' ? (
+                    <img
+                      src={item.url}
+                      alt=""
+                      loading="lazy"
+                      className="max-h-full w-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.visibility = 'hidden';
+                      }}
+                    />
+                  ) : (
+                    <span className="px-2 text-center text-xs text-zinc-400">{item.kind}</span>
+                  )}
+                  <label className="absolute right-2 top-2 flex items-center gap-1 rounded bg-black/70 px-1.5 py-1 text-xs text-white">
+                    <input
+                      type="checkbox"
+                      checked={item.selected}
+                      onChange={() =>
+                        setPreviewItems((prev) => prev.map((p, j) => (j === idx ? { ...p, selected: !p.selected } : p)))
+                      }
+                      aria-label={`Select ${item.name}`}
+                      className="h-4 w-4 accent-white"
+                    />
+                    <span aria-hidden="true">✓</span>
+                  </label>
+                </div>
+                <p className="truncate px-2 py-1.5 text-xs font-bold text-white" title={item.name}>
+                  {item.name}
+                </p>
+                <p className="px-2 pb-2 text-xs text-zinc-400">{item.kind}</p>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

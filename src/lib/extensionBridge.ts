@@ -95,13 +95,22 @@ function base64ToBlob(b64: string, mime: string): Blob {
   return new Blob([bytes.buffer as ArrayBuffer], { type: mime });
 }
 
-export function extractViaExtension(
-  site: SiteId,
-  url: string,
-  format: string,
+export interface ExtPreviewItem {
+  name: string;
+  kind: string;
+  url: string;
+}
+
+type ExtRequestResult =
+  | { type: 'done'; files: ExtFile[] }
+  | { type: 'preview'; items: ExtPreviewItem[] };
+
+function requestExt(
+  pageType: 'mx:extract' | 'mx:preview' | 'mx:download',
+  payload: { site?: SiteId; url?: string; format?: string; items?: ExtPreviewItem[] },
   onProgress: (label: string, percent: number | null) => void,
   jobId: string = crypto.randomUUID(),
-): Promise<ExtFile[]> {
+): Promise<ExtRequestResult> {
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       cleanup();
@@ -122,29 +131,67 @@ export function extractViaExtension(
         code?: string;
         message?: string;
         files?: BridgeDoneFile[];
+        items?: ExtPreviewItem[];
       } | null;
       if (!data || data.__mxExt !== true || data.jobId !== jobId) return;
       if (data.type === 'progress') {
         onProgress(data.label ?? 'Working…', data.percent ?? null);
+      } else if (data.type === 'preview') {
+        cleanup();
+        resolve({ type: 'preview', items: data.items ?? [] });
       } else if (data.type === 'done') {
         cleanup();
-        resolve(
-          (data.files ?? []).map((f) => ({
+        resolve({
+          type: 'done',
+          files: (data.files ?? []).map((f) => ({
             name: f.name,
             kind: f.kind,
             size: f.size,
             savedExternally: f.savedExternally,
             blob: f.base64 ? base64ToBlob(f.base64, mimeFor(f.name)) : undefined,
           })),
-        );
+        });
       } else if (data.type === 'error') {
         cleanup();
         reject(Object.assign(new Error(data.message ?? 'Extraction failed.'), { code: data.code ?? 'extractor_broken' }));
       }
     };
     window.addEventListener('message', handler);
-    window.postMessage({ __mxExt: true, type: 'mx:extract', jobId, site, url, format }, window.location.origin);
+    window.postMessage({ __mxExt: true, type: pageType, jobId, ...payload }, window.location.origin);
   });
+}
+
+export async function extractViaExtension(
+  site: SiteId,
+  url: string,
+  format: string,
+  onProgress: (label: string, percent: number | null) => void,
+  jobId: string = crypto.randomUUID(),
+): Promise<ExtFile[]> {
+  const r = await requestExt('mx:extract', { site, url, format }, onProgress, jobId);
+  return r.type === 'done' ? r.files : [];
+}
+
+/** Extract only: returns the media list for preview, downloads nothing. */
+export async function previewViaExtension(
+  site: SiteId,
+  url: string,
+  format: string,
+  onProgress: (label: string, percent: number | null) => void,
+  jobId: string = crypto.randomUUID(),
+): Promise<ExtPreviewItem[]> {
+  const r = await requestExt('mx:preview', { site, url, format }, onProgress, jobId);
+  return r.type === 'preview' ? r.items : [];
+}
+
+/** Download previously previewed items (the page carries the selection). */
+export async function downloadViaExtension(
+  items: ExtPreviewItem[],
+  onProgress: (label: string, percent: number | null) => void,
+  jobId: string = crypto.randomUUID(),
+): Promise<ExtFile[]> {
+  const r = await requestExt('mx:download', { items }, onProgress, jobId);
+  return r.type === 'done' ? r.files : [];
 }
 
 export function cancelExtensionJob(jobId: string | null): void {
