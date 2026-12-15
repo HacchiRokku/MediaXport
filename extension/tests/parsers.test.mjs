@@ -103,6 +103,13 @@ test('tiktok data search finds downloadAddr and slideshow images', () => {
   assert.equal(images[0].kind, 'image');
 });
 
+test('scanVideoUrls picks largest video_versions entry first (IG reel shape)', () => {
+  const html = 'prefix "video_versions":[{"type":101,"url":"https:\\/\\/fbcdn.example\\/low.mp4?oe=1","width":480,"height":854},{"type":102,"url":"https:\\/\\/fbcdn.example\\/high.mp4?oe=2","width":720,"height":1280},{"type":103,"url":"https:\\/\\/fbcdn.example\\/high.mp4?oe=2","width":720,"height":1280}] suffix "video_url":"https:\\/\\/fbcdn.example\\/other.mp4"';
+  const vids = scanVideoUrls([html]);
+  assert.equal(vids[0], 'https://fbcdn.example/high.mp4?oe=2');
+  assert.equal(vids.length, 2);
+});
+
 test('scan helpers find video_url and largest image candidate', () => {
   const html = '<script>{"video_url":"https:\\/\\/scontent.cdninstagram.com\\/v\\/clip.mp4?x=1","image_versions2":{"candidates":[{"width":640,"height":640,"url":"https:\\/\\/scontent.cdninstagram.com\\/small.jpg"},{"width":1080,"height":1080,"url":"https:\\/\\/scontent.cdninstagram.com\\/big.jpg"}]}}</script>';
   const vids = scanVideoUrls([html]);

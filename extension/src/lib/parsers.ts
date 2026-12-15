@@ -178,13 +178,30 @@ function unescapeJsonStr(s: string): string {
 export function scanVideoUrls(texts: string[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
+  const add = (url: string) => {
+    if (url.startsWith('http') && !seen.has(url)) {
+      seen.add(url);
+      out.push(url);
+    }
+  };
   for (const text of texts) {
-    for (const m of text.matchAll(/"(?:video_url|hd_src|sd_src|playAddr|downloadAddr)"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
-      const url = unescapeJsonStr(m[1]);
-      if (url.startsWith('http') && !seen.has(url)) {
-        seen.add(url);
-        out.push(url);
+    // Instagram reels: progressive MP4s live in "video_versions" entries
+    // ({type,url,width,height}); the <video> element itself is a blob:
+    // MSE source and DASH BaseURLs are video-only renditions. Take the
+    // largest entry of the first video_versions array as the top result.
+    for (const seg of text.matchAll(/"video_versions"\s*:\s*\[([^\]]*)\]/g)) {
+      let best: { url: string; area: number } | null = null;
+      for (const e of seg[1].matchAll(/"url"\s*:\s*"((?:\\.|[^"\\])*)"[^}]*?"width"\s*:\s*(\d+)[^}]*?"height"\s*:\s*(\d+)/g)) {
+        const area = Number(e[2]) * Number(e[3]);
+        if (!best || area > best.area) best = { url: unescapeJsonStr(e[1]), area };
       }
+      if (best) {
+        add(best.url);
+        break;
+      }
+    }
+    for (const m of text.matchAll(/"(?:video_url|hd_src|sd_src|playAddr|downloadAddr)"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
+      add(unescapeJsonStr(m[1]));
     }
   }
   return out;

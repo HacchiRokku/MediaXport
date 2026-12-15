@@ -24,7 +24,9 @@ function sniffKind(head: Uint8Array): 'manifest' | 'html' | 'empty' | null {
 }
 
 async function openTabExtract(url: string, file: string, globalName: string): Promise<unknown> {
-  const tab = await browser.tabs.create({ url, active: false });
+  // Active (visible) tab on purpose: Instagram does not render post media
+  // into hidden tabs, so an inactive tab scans an empty shell.
+  const tab = await browser.tabs.create({ url, active: true });
   const tabId = tab.id;
   if (tabId === undefined) throw new ExtractorError('extractor_broken', 'Could not open a tab for this post.');
   try {
@@ -40,7 +42,7 @@ async function openTabExtract(url: string, file: string, globalName: string): Pr
     // lag the load event. Retry a few times while the extractor finds
     // nothing instead of giving up on the first empty read.
     let result: unknown = null;
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       const results = await browser.scripting.executeScript({
         target: { tabId },
         world: 'MAIN',
@@ -52,7 +54,7 @@ async function openTabExtract(url: string, file: string, globalName: string): Pr
       });
       result = results?.[0]?.result ?? null;
       if (result !== null && !(Array.isArray(result) && result.length === 0)) break;
-      if (attempt < 5) await new Promise((r) => setTimeout(r, 900));
+      if (attempt < 11) await new Promise((r) => setTimeout(r, 900));
     }
     return result;
   } finally {

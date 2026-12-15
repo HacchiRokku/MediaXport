@@ -49,8 +49,16 @@ function extractMeta(): MediaItem[] {
     const scoped = Array.from(doc.querySelectorAll('article img, [role="article"] img'));
     const pool = scoped.length ? scoped : Array.from(doc.querySelectorAll('[role="main"] img, main img'));
     for (const img of pool) {
-      const natW = (img as HTMLImageElement).naturalWidth;
-      if (natW > 0 && natW < 100) continue;
+      const el = img as HTMLImageElement;
+      // Avatars/UI are tiny on screen even when their file is 150px+.
+      // Once post media has been collected, the first tiny image marks
+      // the comments/suggestions sections — stop instead of sweeping
+      // them up as extra "images".
+      const tiny = (el.clientWidth > 0 && el.clientWidth < 100) || (el.naturalWidth > 0 && el.naturalWidth < 100);
+      if (tiny) {
+        if (items.length) break;
+        continue;
+      }
       const fromSrcset = img.getAttribute('srcset') ? bestFromSrcset(img.getAttribute('srcset') as string) : null;
       push(fromSrcset ?? img.getAttribute('src'), 'image', 'image');
       if (items.length >= 100) break;
