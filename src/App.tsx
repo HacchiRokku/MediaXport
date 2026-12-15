@@ -176,11 +176,20 @@ export default function App() {
             <div className="border border-zinc-800 bg-zinc-950 p-4">
               <h3 className="font-bold text-white">Social downloads</h3>
               <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-                Fetched by the extractor server (hosted by you, locally) — it sees the post URL and
-                your IP. Cookies you paste are held only in this tab, sent for that one job, and
-                deleted right after extraction; downloaded files live in a temp folder for 30
-                minutes, then are deleted. URLs, cookies, and file bodies are never logged.
+                With the browser extension, extraction and downloading happen in your browser using
+                your own logged-in sessions — cookies never leave this device and nothing passes
+                through a mediaxport server. Without the extension, X/Twitter still works via
+                fxtwitter (below), and other tools fall back to the local extractor server on your
+                own machine: it sees the post URL and your IP, holds any browser-login session only
+                in memory, and deletes staged files after 30 minutes.
               </p>
+              <p className="mt-3 text-sm font-bold text-zinc-200">Who else sees network traffic</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed text-zinc-400">
+                <li>The site host — ordinary web logs (IP, user-agent) for page/asset loads. No analytics or tracking code runs on this site.</li>
+                <li>Source-site CDNs (Meta, X, TikTok, Pixiv…) — the media fetches themselves, like any download.</li>
+                <li>api.fxtwitter.com — only for X lookups that can't be read from your logged-in browser tab; it sees the tweet ID and your IP.</li>
+                <li>GitHub — only if you download the extension build from Releases.</li>
+              </ul>
             </div>
           </div>
         </section>

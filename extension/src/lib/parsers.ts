@@ -50,6 +50,38 @@ export function fxtwitterMedia(data: unknown): MediaItem[] {
   return out;
 }
 
+/**
+ * X post media from the page's embedded JSON (video_info variants +
+ * media_url_https photos). Lets the extension read a post from the
+ * visitor's own logged-in x.com tab instead of asking fxtwitter.
+ * Picks the best MP4 variant at or under ~12 Mbps, like fxtwitterMedia.
+ */
+export function xMediaFromHtml(html: string): MediaItem[] {
+  const out: MediaItem[] = [];
+  const seen = new Set<string>();
+  const add = (url: string, kind: MediaItem['kind'], base: string) => {
+    if (!url.startsWith('http') || seen.has(url)) return;
+    seen.add(url);
+    out.push({ url, filename: sanitizeFilename(`${base}_${out.length}${extOf(url, kind === 'video' ? '.mp4' : '.jpg')}`), kind });
+  };
+  for (const seg of html.matchAll(/"video_info"\s*:\s*\{[^}]*?"variants"\s*:\s*\[([^\]]*)\]/g)) {
+    const variants: { url: string; bitrate: number }[] = [];
+    for (const m of seg[1].matchAll(/"content_type"\s*:\s*"video\\?\/mp4"[^}]*?"bitrate"\s*:\s*(\d+)[^}]*?"url"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
+      variants.push({ url: unescapeJsonStr(m[2]), bitrate: Number(m[1]) });
+    }
+    if (!variants.length) continue;
+    const under = variants.filter((v) => v.bitrate <= 12_000_000);
+    const best = (under.length ? under : variants).reduce((a, b) => (b.bitrate > a.bitrate ? b : a));
+    add(best.url, 'video', 'tweet_video');
+  }
+  for (const m of html.matchAll(/"media_url_https"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
+    let url = unescapeJsonStr(m[1]).replace('name=small', 'name=orig');
+    if (!/[?&]name=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'name=orig';
+    add(url, 'image', 'tweet_photo');
+  }
+  return out;
+}
+
 export function pixivPageUrls(body: unknown): string[] {
   if (!Array.isArray(body)) return [];
   const out: string[] = [];

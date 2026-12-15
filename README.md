@@ -49,7 +49,7 @@ The nine Download tools need the extractor service in `services/extractor/`
 cd services/extractor
 docker compose up --build        # http://localhost:8000
 # or without Docker: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-#   .venv/bin/python -m uvicorn app.main:app --port 8000
+#   .venv/bin/python -m uvicorn app.main:app --port 8000 --no-access-log
 #   (native YouTube JS challenges also need Deno or Node on PATH)
 ```
 

@@ -1,12 +1,30 @@
 import { fxtwitterMedia } from '../lib/parsers';
 import { ExtractorError, type MediaItem } from '../lib/types';
-import { needItems, tweetIdFromUrl, type ExtractCtx } from '../lib/fetchers';
+import { needItems, tweetIdFromUrl } from '../lib/fetchers';
+import type { TabCtx } from './meta';
 
 const LOGIN_MSG = 'This post needs a logged-in session. Open the post logged in in this browser and try again.';
 
-export async function extractX(ctx: ExtractCtx, url: string): Promise<MediaItem[]> {
+function asItems(v: unknown): MediaItem[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter(
+    (x): x is MediaItem =>
+      !!x && typeof x === 'object' && typeof (x as MediaItem).url === 'string' && (x as MediaItem).url.startsWith('http'),
+  );
+}
+
+export async function extractX(ctx: TabCtx, url: string): Promise<MediaItem[]> {
   const id = tweetIdFromUrl(url);
   if (!id) throw new ExtractorError('invalid_url', "That doesn't look like an X/Twitter post link.");
+  // Preferred: read the post from the visitor's own logged-in x.com tab —
+  // no third-party lookup. Falls through to fxtwitter when the tab has
+  // no readable media (login wall, page shape change, protected post).
+  try {
+    const tabItems = asItems(await ctx.openTabExtract(url, 'mainworld/x.js', '__mxX'));
+    if (tabItems.length) return tabItems;
+  } catch {
+    // fall through to fxtwitter below
+  }
   let data: unknown;
   try {
     const res = await ctx.fetch(`https://api.fxtwitter.com/2/status/${id}`, {

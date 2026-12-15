@@ -53,6 +53,7 @@ for (const t of targets) {
   await buildEntry('src/bridge.content.ts', join(dist, 'bridge.js'), define);
   await buildEntry('src/mainworld/meta.ts', join(dist, 'mainworld', 'meta.js'), define);
   await buildEntry('src/mainworld/tiktok.ts', join(dist, 'mainworld', 'tiktok.js'), define);
+  await buildEntry('src/mainworld/x.ts', join(dist, 'mainworld', 'x.js'), define);
 
   const manifest = { ...structuredClone(base), ...structuredClone(overlays[t.browser]) };
   if (t.store) {

@@ -8,6 +8,7 @@
     "dev": "node scripts/copy-assets.mjs && vite",
     "build": "node scripts/copy-assets.mjs && tsc -b && vite build",
     "lint": "oxlint",
+    "check:privacy": "node scripts/check-privacy.mjs",
     "preview": "vite preview",
     "test": "cd services/extractor && if [ -x .venv/bin/python ]; then .venv/bin/python -m pytest tests -q; else python3 -m pytest tests -q; fi",
     "test:office": "node tests/spike-office.mjs",

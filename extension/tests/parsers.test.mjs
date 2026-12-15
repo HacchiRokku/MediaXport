@@ -7,6 +7,7 @@ import {
   scanImageCandidates,
   scanVideoUrls,
   tiktokMediaFromData,
+  xMediaFromHtml,
 } from '../src/lib/parsers.ts';
 
 test('fxtwitter old shape (tweet.variants)', () => {
@@ -101,6 +102,16 @@ test('tiktok data search finds downloadAddr and slideshow images', () => {
   });
   assert.equal(images.length, 2);
   assert.equal(images[0].kind, 'image');
+});
+
+test('xMediaFromHtml reads video_info variants and photos from page JSON', () => {
+  const html = '<script>{"video_info":{"aspect_ratio":[16,9],"variants":[{"content_type":"application\\/x-mpegURL","url":"https:\\/\\/video.twimg.com\\/x\\/playlist.m3u8"},{"content_type":"video\\/mp4","bitrate":832000,"url":"https:\\/\\/video.twimg.com\\/amplify_video\\/1\\/vid\\/1280x720\\/low.mp4?tag=14"},{"content_type":"video\\/mp4","bitrate":21600000,"url":"https:\\/\\/video.twimg.com\\/amplify_video\\/1\\/vid\\/2560x1440\\/high.mp4?tag=14"}]},"extended_entities":{"media":[{"media_url_https":"https:\\/\\/pbs.twimg.com\\/media\\/ABC.jpg?name=small"}]}}</script>';
+  const out = xMediaFromHtml(html);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].kind, 'video');
+  assert.ok(out[0].url.includes('low.mp4'));
+  assert.equal(out[1].kind, 'image');
+  assert.ok(out[1].url.includes('ABC.jpg?name=orig'));
 });
 
 test('scanVideoUrls picks largest video_versions entry first (IG reel shape)', () => {

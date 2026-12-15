@@ -24,10 +24,7 @@
     "https://*.fbcdn.net/*",
     "https://fb.watch/*",
     "https://www.threads.net/*",
-    "https://www.threads.com/*",
-    "https://www.youtube.com/*",
-    "https://*.googlevideo.com/*",
-    "https://*.googleusercontent.com/*"
+    "https://www.threads.com/*"
   ],
   "content_scripts": [
     {
