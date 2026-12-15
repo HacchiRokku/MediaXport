@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "mediaxport downloader",
+  "version": "0.1.0",
+  "description": "Download videos and pictures from social posts using your own logged-in browser session. Nothing is sent to the developer.",
+  "permissions": ["tabs", "scripting", "downloads", "declarativeNetRequest"],
+  "host_permissions": [
+    "https://api.fxtwitter.com/*",
+    "https://*.twimg.com/*",
+    "https://www.reddit.com/*",
+    "https://old.reddit.com/*",
+    "https://sh.reddit.com/*",
+    "https://redd.it/*",
+    "https://v.redd.it/*",
+    "https://i.redd.it/*",
+    "https://www.pixiv.net/*",
+    "https://i.pximg.net/*",
+    "https://www.tiktok.com/*",
+    "https://*.tiktok.com/*",
+    "https://*.tiktokcdn.com/*",
+    "https://www.instagram.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://www.facebook.com/*",
+    "https://*.fbcdn.net/*",
+    "https://fb.watch/*",
+    "https://www.threads.net/*",
+    "https://www.threads.com/*",
+    "https://www.youtube.com/*",
+    "https://*.googlevideo.com/*",
+    "https://*.googleusercontent.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.vercel.app/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "ruleset", "enabled": true, "path": "rules/dnr.json" }
+    ]
+  },
+  "icons": {
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "mediaxport downloader"
+  }
+}

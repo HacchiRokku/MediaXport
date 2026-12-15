@@ -58,6 +58,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   transcode_failed: 'The source video couldn\'t be converted to a playable MP4.',
   auth_session_expired: 'Your browser login expired. Log in again.',
   browser_login_unavailable: 'Browser login requires the extractor running natively on your own computer (not Docker). Use cookies.txt instead.',
+  unsupported: 'This downloader is not available in this setup yet.',
 };
 
 export function validateSiteUrl(raw: string, hosts: string[], siteLabel: string): string {

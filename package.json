@@ -14,7 +14,9 @@
     "docker:up": "docker compose -f services/extractor/docker-compose.yml up -d --build",
     "docker:down": "docker compose -f services/extractor/docker-compose.yml down",
     "docker:logs": "docker compose -f services/extractor/docker-compose.yml logs -f extractor",
-    "docker:ps": "docker compose -f services/extractor/docker-compose.yml ps"
+    "docker:ps": "docker compose -f services/extractor/docker-compose.yml ps",
+    "ext:build": "node scripts/build-extension.mjs",
+    "test:ext": "node --test extension/tests/"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
@@ -27,13 +29,16 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "reamkit": "^1.37.1",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "webextension-polyfill": "^0.12.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/webextension-polyfill": "^0.12.6",
     "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.28.2",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"

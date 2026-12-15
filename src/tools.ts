@@ -131,7 +131,7 @@ export const tools: Tool[] = [
     from: 'URL',
     to: 'MP4',
     accept: '',
-    note: 'Best MP4 up to 1080p, merged on the extractor server.',
+    note: 'Best MP4 up to 1080p, in your browser via the extension.',
     download: {
       site: 'youtube',
       hosts: ['youtube.com', 'youtu.be', 'music.youtube.com', 'm.youtube.com'],
@@ -148,7 +148,7 @@ export const tools: Tool[] = [
     from: 'URL',
     to: 'MP3',
     accept: '',
-    note: 'Audio only (VBR best), extracted on the extractor server.',
+    note: 'Audio only (VBR best), extracted in your browser via the extension.',
     download: {
       site: 'youtube',
       hosts: ['youtube.com', 'youtu.be', 'music.youtube.com', 'm.youtube.com'],

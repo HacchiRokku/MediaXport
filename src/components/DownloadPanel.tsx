@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatBytes } from '../lib/download';
+import { formatBytes, saveBlob } from '../lib/download';
 import {
   ERROR_MESSAGES,
   createJob,
@@ -14,8 +14,16 @@ import {
   startBrowserLogin,
   validateSiteUrl,
   type DownloadConfig,
-  type JobFile,
 } from '../lib/extractor';
+import {
+  cancelExtensionJob,
+  extractViaExtension,
+  parseExtInfoDetail,
+  probeExtension,
+  type ExtInfo,
+} from '../lib/extensionBridge';
+import { extractXDirect } from '../lib/xDirect';
+import { createZipStore } from '../lib/zip';
 
 interface Props {
   config: DownloadConfig;
@@ -23,14 +31,25 @@ interface Props {
 
 type Phase = 'idle' | 'submitting' | 'queued' | 'running' | 'done' | 'error';
 
+interface PanelFile {
+  name: string;
+  size: number;
+  kind: string;
+  blob?: Blob;
+  url?: string;
+  savedExternally?: boolean;
+}
+
 export function DownloadPanel({ config }: Props) {
   const [url, setUrl] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<number | null>(null);
-  const [files, setFiles] = useState<JobFile[]>([]);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
+  const [files, setFiles] = useState<PanelFile[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const jobIdRef = useRef<string | null>(null);
+  const extJobIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const [browserLoginAvailable, setBrowserLoginAvailable] = useState<boolean | null>(null);
@@ -38,11 +57,20 @@ export function DownloadPanel({ config }: Props) {
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const authIdRef = useRef<string | null>(null);
   const authTimerRef = useRef<number | null>(null);
+  const [extInfo, setExtInfo] = useState<ExtInfo | null | undefined>(undefined);
 
   const busy = phase === 'submitting' || phase === 'queued' || phase === 'running';
 
   useEffect(() => {
     mountedRef.current = true;
+    void probeExtension().then((info) => {
+      if (mountedRef.current) setExtInfo(info);
+    });
+    const onReady = (e: Event) => {
+      const detail = parseExtInfoDetail((e as CustomEvent).detail);
+      if (detail) setExtInfo(detail);
+    };
+    window.addEventListener('mediaxport:ext-ready', onReady);
     if (extractorConfigured) {
       void probeBrowserLogin().then((v) => {
         if (mountedRef.current) setBrowserLoginAvailable(v);
@@ -50,10 +78,12 @@ export function DownloadPanel({ config }: Props) {
     }
     return () => {
       mountedRef.current = false;
+      window.removeEventListener('mediaxport:ext-ready', onReady);
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       if (authTimerRef.current !== null) window.clearTimeout(authTimerRef.current);
       if (jobIdRef.current) deleteJob(jobIdRef.current, true);
       if (authIdRef.current) forgetBrowserLogin(authIdRef.current, true);
+      if (extJobIdRef.current) cancelExtensionJob(extJobIdRef.current);
     };
   }, []);
 
@@ -132,10 +162,10 @@ export function DownloadPanel({ config }: Props) {
     if (!mountedRef.current) return;
     try {
       const st = await pollJob(id);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || id !== jobIdRef.current) return;
       setProgress(st.progress);
       if (st.status === 'done') {
-        setFiles(st.files);
+        setFiles(st.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind, url: jobFileUrl(id, f.name) })));
         setPhase('done');
         return;
       }
@@ -148,19 +178,32 @@ export function DownloadPanel({ config }: Props) {
       setPhase(st.status);
       schedulePoll(id, attempt);
     } catch (e) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || id !== jobIdRef.current) return;
       setError(e instanceof Error ? e.message : 'Could not reach the extractor server.');
       setPhase('error');
     }
   }
 
+  function failWith(e: unknown) {
+    if (!mountedRef.current) return;
+    const code = (e as { code?: string }).code;
+    const message = e instanceof Error ? e.message : 'Download failed.';
+    setError(code ? (ERROR_MESSAGES[code] ?? message) : message);
+    setPhase('error');
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || !extractorConfigured) return;
+    if (busy) return;
     setError(null);
     setFiles([]);
     setProgress(null);
+    setProgressLabel(null);
     if (jobIdRef.current) deleteJob(jobIdRef.current, true);
+    jobIdRef.current = null;
+    setJobId(null);
+    if (extJobIdRef.current) cancelExtensionJob(extJobIdRef.current);
+    extJobIdRef.current = null;
     stopPolling();
 
     let normalized: string;
@@ -171,16 +214,57 @@ export function DownloadPanel({ config }: Props) {
       setPhase('error');
       return;
     }
-    const useAuth = Boolean(authId && authStatus === 'authorized');
 
     setPhase('submitting');
     try {
-      const id = await createJob(
-        config.site,
-        config.format,
-        normalized,
-        useAuth ? authId! : undefined,
-      );
+      let ext = extInfo;
+      if (ext === undefined) {
+        ext = await probeExtension();
+        if (mountedRef.current) setExtInfo(ext);
+      }
+      if (ext) {
+        if (config.site === 'youtube' && !ext.hasYoutube) {
+          throw Object.assign(
+            new Error('YouTube downloading is in the full extension build — install it from GitHub Releases (store builds exclude YouTube).'),
+            { code: 'unsupported' },
+          );
+        }
+        const id = crypto.randomUUID();
+        extJobIdRef.current = id;
+        const extFiles = await extractViaExtension(config.site, normalized, config.format, (label, pct) => {
+          if (!mountedRef.current) return;
+          setPhase('running');
+          setProgress(pct);
+          setProgressLabel(label);
+        });
+        extJobIdRef.current = null;
+        if (!mountedRef.current) return;
+        setFiles(extFiles.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob, savedExternally: f.savedExternally })));
+        setPhase('done');
+        return;
+      }
+
+      if (config.site === 'twitter') {
+        const direct = await extractXDirect(normalized, (label, pct) => {
+          if (!mountedRef.current) return;
+          setPhase('running');
+          setProgress(pct);
+          setProgressLabel(label);
+        });
+        if (!mountedRef.current) return;
+        setFiles(direct.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob })));
+        setPhase('done');
+        return;
+      }
+
+      if (!extractorConfigured) {
+        setError('Install the mediaxport extension to download from this site (or run the local extractor server — see README).');
+        setPhase('error');
+        return;
+      }
+
+      const useAuth = Boolean(authId && authStatus === 'authorized');
+      const id = await createJob(config.site, config.format, normalized, useAuth ? authId! : undefined);
       if (!mountedRef.current) {
         deleteJob(id, true);
         return;
@@ -190,24 +274,36 @@ export function DownloadPanel({ config }: Props) {
       setPhase('queued');
       schedulePoll(id, 0);
     } catch (err) {
-      if (!mountedRef.current) return;
-      setError(err instanceof Error ? err.message : 'Could not start the download.');
-      setPhase('error');
+      failWith(err);
     }
   }
 
   async function cancel() {
     stopPolling();
+    if (extJobIdRef.current) cancelExtensionJob(extJobIdRef.current);
+    extJobIdRef.current = null;
     if (jobIdRef.current) deleteJob(jobIdRef.current);
     jobIdRef.current = null;
     setJobId(null);
     setPhase('idle');
     setProgress(null);
+    setProgressLabel(null);
     setFiles([]);
+  }
+
+  async function downloadZip() {
+    const blobFiles = files.filter((f) => f.blob);
+    if (!blobFiles.length) return;
+    const entries = await Promise.all(
+      blobFiles.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.blob!.arrayBuffer()) })),
+    );
+    saveBlob(createZipStore(entries), 'mediaxport-download.zip');
   }
 
   const buttonLabel =
     config.format === 'mp3' ? 'Download MP3' : config.format === 'mp4' ? 'Download MP4' : 'Download';
+  const allBlobs = files.length > 0 && files.every((f) => f.blob);
+  const allUrls = files.length > 0 && files.every((f) => f.url);
 
   return (
     <div>
@@ -216,13 +312,17 @@ export function DownloadPanel({ config }: Props) {
         {config.beta ? ' Experimental — may break when the site changes.' : ''}
       </p>
 
-      {!extractorConfigured && (
-        <div role="alert" className="mb-4 border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-200">
-          The download extractor is not configured on this site yet (missing{' '}
-          <code className="text-white">VITE_EXTRACTOR_URL</code>). Set it to your extractor service URL
-          (local Docker + tunnel) and rebuild.
-        </div>
-      )}
+      <p className="mb-3 text-xs text-zinc-500" aria-live="polite">
+        {extInfo
+          ? `Extension detected (${extInfo.build} build${extInfo.hasYoutube ? ', with YouTube' : ', no YouTube in this build'}).`
+          : extInfo === null
+            ? config.site === 'twitter'
+              ? 'No extension detected — X/Twitter downloads still work here.'
+              : extractorConfigured
+                ? 'No extension detected — using the local extractor server.'
+                : 'No extension detected — install it to download from this site.'
+            : 'Checking for the mediaxport extension…'}
+      </p>
 
       <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row">
         <label htmlFor="download-url" className="sr-only">Post link</label>
@@ -233,12 +333,12 @@ export function DownloadPanel({ config }: Props) {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder={`Paste a ${config.site} post link`}
-          disabled={busy || !extractorConfigured}
+          disabled={busy}
           className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-600 focus:border-white focus:outline-none disabled:opacity-50"
         />
         <button
           type="submit"
-          disabled={busy || !extractorConfigured}
+          disabled={busy}
           className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy ? 'Working…' : buttonLabel}
@@ -254,7 +354,17 @@ export function DownloadPanel({ config }: Props) {
         )}
       </form>
 
-      {extractorConfigured && browserLoginAvailable === true && (
+      {!extInfo && !extractorConfigured && config.site !== 'twitter' && (
+        <p className="mt-3 text-xs text-zinc-500">
+          Install the mediaxport extension (Chrome Web Store / Firefox AMO, or the full build from{' '}
+          <a className="underline underline-offset-4 hover:text-white" href="https://github.com/HacchiRokku/MediaXport/releases">
+            GitHub Releases
+          </a>
+          ) to download from this site. X/Twitter works without it.
+        </p>
+      )}
+
+      {!extInfo && extractorConfigured && browserLoginAvailable === true && (
         <div className="mt-4 border border-zinc-800 bg-zinc-950 px-3 py-3">
           {authStatus === 'authorized' ? (
             <p className="text-sm text-emerald-300">
@@ -288,7 +398,7 @@ export function DownloadPanel({ config }: Props) {
           )}
         </div>
       )}
-      {extractorConfigured && browserLoginAvailable === false && (
+      {!extInfo && extractorConfigured && browserLoginAvailable === false && (
         <p className="mt-3 text-xs text-zinc-500">
           Browser login requires the extractor running natively on your computer (not Docker) —
           private posts aren&apos;t accessible in this setup. Public posts still work.
@@ -311,7 +421,7 @@ export function DownloadPanel({ config }: Props) {
             />
           </div>
           <p className="mt-2 text-sm text-zinc-400">
-            {phase === 'queued' ? 'Queued…' : progress !== null ? `Downloading… ${Math.round(progress)}%` : 'Extracting from the source site…'}
+            {progressLabel ?? (phase === 'queued' ? 'Queued…' : progress !== null ? `Downloading… ${Math.round(progress)}%` : 'Extracting from the source site…')}
           </p>
         </div>
       )}
@@ -322,9 +432,18 @@ export function DownloadPanel({ config }: Props) {
         </div>
       )}
 
-      {phase === 'done' && files.length > 0 && jobId && (
+      {phase === 'done' && files.length > 0 && (
         <div className="mt-6">
-          {files.length > 1 && (
+          {files.length > 1 && allBlobs && (
+            <button
+              type="button"
+              onClick={() => void downloadZip()}
+              className="mb-3 inline-block bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200"
+            >
+              Download all (.zip)
+            </button>
+          )}
+          {files.length > 1 && allUrls && jobId && (
             <a
               href={jobArchiveUrl(jobId)}
               className="mb-3 inline-block bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200"
@@ -342,20 +461,30 @@ export function DownloadPanel({ config }: Props) {
                   <p className="truncate font-bold text-white">{f.name}</p>
                   <p className="text-sm text-zinc-500">
                     {f.kind} · {formatBytes(f.size)}
+                    {f.savedExternally ? ' · saved by the extension to your Downloads folder' : ''}
                   </p>
                 </div>
-                <a
-                  href={jobFileUrl(jobId, f.name)}
-                  className="bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200"
-                >
-                  Download
-                </a>
+                {f.blob ? (
+                  <button
+                    type="button"
+                    onClick={() => saveBlob(f.blob!, f.name)}
+                    className="bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200"
+                  >
+                    Download
+                  </button>
+                ) : f.url ? (
+                  <a href={f.url} className="bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200">
+                    Download
+                  </a>
+                ) : null}
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-zinc-500">
-            Files are kept on the extractor for 30 minutes, then deleted.
-          </p>
+          {jobId && allUrls && (
+            <p className="mt-3 text-xs text-zinc-500">
+              Files are kept on the extractor for 30 minutes, then deleted.
+            </p>
+          )}
         </div>
       )}
     </div>
