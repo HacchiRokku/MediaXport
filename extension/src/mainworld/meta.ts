@@ -18,7 +18,9 @@ function bestFromSrcset(srcset: string): string | null {
   return best?.url ?? null;
 }
 
-function extractMeta(): MediaItem[] {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function extractMeta(): Promise<MediaItem[]> {
   const doc = document;
   const html = doc.documentElement.outerHTML;
   const items: MediaItem[] = [];
@@ -30,20 +32,12 @@ function extractMeta(): MediaItem[] {
     items.push({ url, filename: sanitizeFilename(`${base}_${items.length}${ext}`), kind });
   };
 
-  const ogVideo = ogMeta(html, 'og:video') ?? ogMeta(html, 'og:video:url');
-  if (ogVideo && !ogVideo.includes('.m3u8')) push(ogVideo, 'video', 'video');
-
-  for (const v of Array.from(doc.querySelectorAll('video'))) {
-    const src = v.getAttribute('src');
-    if (src && src.startsWith('http')) push(src, 'video', 'video');
-  }
-  // Only scan raw page JSON for more video URLs when nothing simpler
-  // matched: the scan also finds sd/hd variants of the same video.
-  if (!items.length) {
-    for (const url of scanVideoUrls([html])) push(url, 'video', 'video');
-  }
-
-  if (!items.length) {
+  const collectDomMedia = (withImages: boolean) => {
+    for (const v of Array.from(doc.querySelectorAll('video'))) {
+      const src = v.getAttribute('src');
+      if (src && src.startsWith('http')) push(src, 'video', 'video');
+    }
+    if (!withImages) return;
     // Scope to the post body first: a bare `img` scan also grabs avatars
     // and UI icons all over the page. Tiny rendered images are UI chrome.
     const scoped = Array.from(doc.querySelectorAll('article img, [role="article"] img'));
@@ -63,7 +57,35 @@ function extractMeta(): MediaItem[] {
       push(fromSrcset ?? img.getAttribute('src'), 'image', 'image');
       if (items.length >= 100) break;
     }
+  };
+
+  const ogVideo = ogMeta(html, 'og:video') ?? ogMeta(html, 'og:video:url');
+  if (ogVideo && !ogVideo.includes('.m3u8')) push(ogVideo, 'video', 'video');
+
+  collectDomMedia(false);
+  // Only scan raw page JSON for more video URLs when nothing simpler
+  // matched: the scan also finds sd/hd variants of the same video.
+  if (!items.some((i) => i.kind === 'video')) {
+    for (const url of scanVideoUrls([html])) push(url, 'video', 'video');
   }
+  if (!items.length) collectDomMedia(true);
+
+  // Carousels virtualize their slides: only the first couple of images
+  // are in the DOM until you click through, and earlier slides leave the
+  // DOM as you advance. Accumulate across Next clicks until no new
+  // media appears.
+  if (items.length && items.every((i) => i.kind === 'image')) {
+    for (let step = 0; step < 24 && items.length < 100; step++) {
+      const btn = doc.querySelector('button[aria-label="Next"]') as HTMLButtonElement | null;
+      if (!btn || btn.disabled) break;
+      const before = items.length;
+      btn.click();
+      await sleep(700);
+      collectDomMedia(true);
+      if (items.length === before) break;
+    }
+  }
+
   if (!items.length) {
     for (const c of scanImageCandidates([html])) push(c.url, 'image', 'image');
   }
