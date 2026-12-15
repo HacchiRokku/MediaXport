@@ -1,12 +1,15 @@
 import asyncio
+import ipaddress
 import json
 import os
 import re
 import shutil
 import signal
+import socket
 import sys
 import urllib.parse
 import urllib.request
+from collections import deque
 from pathlib import Path
 
 from .config import JOB_TIMEOUT_SEC, MAX_FILE_MB, TRANSCODE_MAX_MB, TRANSCODE_TIMEOUT_SEC
@@ -130,7 +133,7 @@ async def _spawn(job, args: list[str], timeout: float = JOB_TIMEOUT_SEC) -> tupl
         start_new_session=True,
         limit=10 * 1024 * 1024,
     )
-    lines: list[str] = []
+    lines: deque[str] = deque(maxlen=300)
 
     async def read_stderr() -> None:
         while True:
@@ -167,7 +170,7 @@ async def _spawn(job, args: list[str], timeout: float = JOB_TIMEOUT_SEC) -> tupl
     except BaseException:
         await _kill()
         raise
-    return proc.returncode or 0, "\n".join(lines[-300:])
+    return proc.returncode or 0, "\n".join(lines)
 
 
 _SECRET_RE = re.compile(
@@ -179,8 +182,8 @@ def _redact(line: str) -> str:
     return _SECRET_RE.sub(r"\1=[REDACTED]", line)[:300]
 
 
-async def _run(job, args: list[str]) -> None:
-    code, log = await _spawn(job, args)
+async def _run(job, args: list[str], timeout: float = JOB_TIMEOUT_SEC) -> None:
+    code, log = await _spawn(job, args, timeout=timeout)
     if code != 0:
         tail = "\n".join(_redact(l) for l in log.splitlines() if l.strip())[-2000:]
         print(f"[engine-fail] job={job.id} site={job.site} exit={code}\n{tail}", flush=True)
@@ -202,9 +205,18 @@ _ERROR_PRIORITY = ["login_required", "cookies_invalid", "age_restricted", "priva
 
 async def _first_success(job, argsets: list[list[str]], require_video: bool = False) -> None:
     errors: list[ApiError] = []
+    deadline = asyncio.get_event_loop().time() + JOB_TIMEOUT_SEC
     for args in argsets:
+        # Clear leftovers from any previous failed attempt: partial files
+        # must not satisfy this attempt's checks.
+        for stale in media_files(job.workdir):
+            stale.unlink(missing_ok=True)
+        remaining = deadline - asyncio.get_event_loop().time()
+        if remaining <= 0:
+            errors.append(ApiError("timeout", "Extraction took too long; try a shorter video.", 422))
+            break
         try:
-            await _run(job, args)
+            await _run(job, args, timeout=remaining)
         except ApiError as e:
             errors.append(e)
             continue
@@ -225,9 +237,43 @@ async def _first_success(job, argsets: list[list[str]], require_video: bool = Fa
     raise errors[-1] if errors else ApiError("extractor_broken", "Extraction failed.", 422)
 
 
+def _assert_public_host(url: str) -> None:
+    """Refuse media/page URLs pointing at loopback/private/link-local hosts.
+
+    Media URLs come from post-page HTML/JSON, so on a publicly tunneled
+    deployment a crafted post could otherwise make the server fetch
+    internal addresses. (DNS-rebinding TOCTOU remains possible.)
+    """
+    host = urllib.parse.urlparse(url).hostname or ""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return  # let the fetch fail naturally
+    for info in infos:
+        ip_str = info[4][0]
+        try:
+            ip = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise ApiError("extractor_broken", "The extractor couldn't reach the media file. Try again later.", 422)
+
+
+class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _assert_public_host(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_guarded(req: urllib.request.Request, timeout: float):
+    _assert_public_host(req.full_url)
+    opener = urllib.request.build_opener(_GuardedRedirect)
+    return opener.open(req, timeout=timeout)
+
+
 def _fetch_sync(url: str, headers: dict, cap: int) -> bytes:
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with _open_guarded(req, timeout=30) as resp:
         return resp.read(cap + 1)
 
 
@@ -235,7 +281,7 @@ def _download_sync(url: str, dest: Path, cap_bytes: int, extra_headers: dict | N
     headers = {"User-Agent": _UA, **(extra_headers or {})}
     req = urllib.request.Request(url, headers=headers)
     written = 0
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with _open_guarded(req, timeout=60) as resp:
         ctype = (resp.headers.get_content_type() or "").lower()
         if ctype == "text/html" or "mpegurl" in ctype:
             raise ApiError("manifest_not_media", FINALIZE_ERRORS["manifest_not_media"], 422)
@@ -408,7 +454,11 @@ async def _hls_to_mp4(job, playlist_url: str) -> None:
         try:
             code, _log = await _spawn(job, args)
             if code == 0 and dest.exists() and dest.stat().st_size > 0 and sniff_kind(dest) is None:
-                return
+                # A video-only HLS rendition muxes to a silent MP4; only
+                # accept it when audio came along, else try yt-dlp below.
+                cls = classify(await probe(dest))
+                if cls["has_video"] and cls["has_audio"]:
+                    return
         except ApiError:
             pass
         dest.unlink(missing_ok=True)
@@ -653,10 +703,13 @@ async def run_engine(job) -> None:
         # when a session is present. The og: scrape is only a last-resort
         # fallback (it can return a thumbnail for a video post, so it must
         # never pre-empt the engines).
-        engines = [
-            ytdlp_args(url, cookies, impersonate=True),
-            gallery_args(site, url, cookies, job.workdir),
-        ]
+        yt = ytdlp_args(url, cookies, impersonate=True)
+        gd = gallery_args(site, url, cookies, job.workdir)
+        # With an authorized session gallery-dl returns full carousels;
+        # yt-dlp can succeed with only the first slide and mask that.
+        # Anonymous (no cookies) yt-dlp first: it works unauthenticated
+        # for public posts where gallery-dl demands login.
+        engines = [gd, yt] if cookies else [yt, gd]
         try:
             await _first_success(job, engines, require_video=reelish)
         except ApiError as eng_err:

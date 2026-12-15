@@ -100,8 +100,8 @@ export function extractViaExtension(
   url: string,
   format: string,
   onProgress: (label: string, percent: number | null) => void,
+  jobId: string = crypto.randomUUID(),
 ): Promise<ExtFile[]> {
-  const jobId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       cleanup();

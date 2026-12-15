@@ -18,9 +18,11 @@ export async function extractMeta(ctx: TabCtx, url: string, site: string): Promi
   const raw = await ctx.openTabExtract(url, 'mainworld/meta.js', '__mxMeta');
   const items = asItems(raw);
   if (!items.length) {
+    // Nothing readable in the page: either the post needs a logged-in
+    // session or the site changed its page — say both, don't assert login.
     throw new ExtractorError(
-      'login_required',
-      'This post needs a logged-in session. Open the post logged in in this browser and try again.',
+      'extractor_broken',
+      "Couldn't read media from this post. It may need a logged-in session (open it logged in in this browser), or the site may have changed its pages.",
     );
   }
   if (reelish && !items.some((i) => i.kind === 'video')) {

@@ -36,16 +36,25 @@ async function openTabExtract(url: string, file: string, globalName: string): Pr
       await new Promise((r) => setTimeout(r, 250));
     }
     await browser.scripting.executeScript({ target: { tabId }, world: 'MAIN', files: [file] });
-    const results = await browser.scripting.executeScript({
-      target: { tabId },
-      world: 'MAIN',
-      func: (name: string) => {
-        const fn = (globalThis as unknown as Record<string, unknown>)[name];
-        return typeof fn === 'function' ? (fn as () => unknown)() : null;
-      },
-      args: [globalName],
-    });
-    return results?.[0]?.result ?? null;
+    // Post pages are SPAs: media may only appear after hydration, which can
+    // lag the load event. Retry a few times while the extractor finds
+    // nothing instead of giving up on the first empty read.
+    let result: unknown = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const results = await browser.scripting.executeScript({
+        target: { tabId },
+        world: 'MAIN',
+        func: (name: string) => {
+          const fn = (globalThis as unknown as Record<string, unknown>)[name];
+          return typeof fn === 'function' ? (fn as () => unknown)() : null;
+        },
+        args: [globalName],
+      });
+      result = results?.[0]?.result ?? null;
+      if (result !== null && !(Array.isArray(result) && result.length === 0)) break;
+      if (attempt < 5) await new Promise((r) => setTimeout(r, 900));
+    }
+    return result;
   } finally {
     await browser.tabs.remove(tabId).catch(() => {});
   }
@@ -112,10 +121,12 @@ async function runJob(port: Port, jobId: string, site: SiteId, url: string, sign
   post({ type: 'progress', label: 'Reading the post…' });
   const items = await extractor(makeCtx(), url);
   const files: OutFile[] = [];
+  const failures: ExtractorError[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const filename = sanitizeFilename(item.filename);
     post({ type: 'progress', label: `Downloading ${i + 1} of ${items.length}…`, percent: Math.round((i / items.length) * 100) });
+    try {
     const res = await fetch(item.url, { credentials: 'include', signal }).catch(() => {
       if (signal?.aborted) throw new ExtractorError('cancelled', 'Download cancelled.');
       throw new ExtractorError('extractor_broken', "The extractor couldn't reach the media file. Try again later.");
@@ -170,7 +181,14 @@ async function runJob(port: Port, jobId: string, site: SiteId, url: string, sign
     // ArrayBuffers degrade to {} through polyfill port messaging, so blobs
     // travel as base64 strings. >50 MB files use the downloads API above.
     files.push({ name: filename, kind: item.kind, size: buf.length, base64: toBase64(buf) });
+    } catch (e) {
+      if (e instanceof ExtractorError && e.code === 'cancelled') throw e;
+      // One bad item (expired URL, hotlink 403) must not sink the whole
+      // carousel — keep the items that did download.
+      failures.push(e instanceof ExtractorError ? e : new ExtractorError('extractor_broken', "The extractor couldn't reach a media file. Try again later."));
+    }
   }
+  if (!files.length && failures.length) throw failures[0];
   port.postMessage({ type: 'done', jobId, files });
 }
 

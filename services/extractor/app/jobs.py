@@ -222,9 +222,17 @@ class JobManager:
         archive = job.workdir / "archive.zip"
         if archive.exists():
             return archive
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
-            for f in job.files:
-                zf.write(job.workdir / f["name"], arcname=f["name"])
+        # Build under a unique temp name, then atomically replace: two
+        # simultaneous archive requests must not interleave writes.
+        tmp = job.workdir / f"archive.{uuid.uuid4().hex}.tmp"
+        try:
+            with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
+                for f in job.files:
+                    zf.write(job.workdir / f["name"], arcname=f["name"])
+            tmp.replace(archive)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         return archive
 
     async def _sweep_loop(self) -> None:

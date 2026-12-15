@@ -28,19 +28,27 @@ export async function extractXDirect(
     const res = await fetch(`https://api.fxtwitter.com/2/status/${id}`, {
       headers: { accept: 'application/json' },
     });
+    if (res.status === 401 || res.status === 403) {
+      throw codedError(
+        'login_required',
+        'This post needs a logged-in session. Open the post logged in in this browser and try again (extension or local extractor).',
+      );
+    }
     if (!res.ok) throw new Error(`fx ${res.status}`);
     data = await res.json();
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && 'code' in e) throw e;
+    // Network failure / fxtwitter down / deleted post — not a login problem.
     throw codedError(
-      'login_required',
-      'This post needs a logged-in session. Open the post logged in in this browser and try again (extension or local extractor).',
+      'extractor_broken',
+      "Couldn't read this post — the source may be unavailable, or the post needs a logged-in session. Try again later.",
     );
   }
   const items = fxtwitterMedia(data);
   if (!items.length) {
     throw codedError(
-      'login_required',
-      'This post needs a logged-in session. Open the post logged in in this browser and try again (extension or local extractor).',
+      'extractor_broken',
+      'This post has no downloadable media, or it needs a logged-in session to view.',
     );
   }
   const files: DirectFile[] = [];

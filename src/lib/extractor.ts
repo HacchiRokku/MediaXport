@@ -12,8 +12,6 @@ export interface DownloadConfig {
   site: SiteId;
   hosts: string[];
   format: 'mp4' | 'mp3' | 'media';
-  cookies?: 'optional' | 'recommended' | 'required';
-  cookieDomains?: string[];
   help: string;
   beta?: boolean;
 }
@@ -85,7 +83,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   output_not_media: 'The extractor produced a file that isn\'t playable media.',
   transcode_failed: 'The source video couldn\'t be converted to a playable MP4.',
   auth_session_expired: 'Your browser login expired. Log in again.',
-  browser_login_unavailable: 'Browser login requires the extractor running natively on your own computer (not Docker). Use cookies.txt instead.',
+  browser_login_unavailable: 'Browser login requires the extractor running natively on your own computer (not Docker). For private posts in Docker, install the browser extension instead.',
   unsupported: 'This downloader is not available in this setup yet.',
 };
 
@@ -122,7 +120,9 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const data = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
   if (!res.ok) {
-    throw new Error(ERROR_MESSAGES[data.code ?? ''] ?? data.message ?? `Request failed (${res.status})`);
+    // Server messages are curated and more specific than the client map
+    // (e.g. daily limit vs "wait a minute") — prefer them when present.
+    throw new Error(data.message ?? ERROR_MESSAGES[data.code ?? ''] ?? `Request failed (${res.status})`);
   }
   return data as T;
 }

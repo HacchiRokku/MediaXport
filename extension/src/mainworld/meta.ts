@@ -27,7 +27,7 @@ function extractMeta(): MediaItem[] {
     if (!url || !url.startsWith('http') || seen.has(url)) return;
     seen.add(url);
     const ext = (url.match(/\.[a-z0-9]{2,5}(?=$|\?)/i)?.[0] ?? (kind === 'video' ? '.mp4' : '.jpg')).toLowerCase();
-    items.push({ url, filename: sanitizeFilename(`${base}${ext}`), kind });
+    items.push({ url, filename: sanitizeFilename(`${base}_${items.length}${ext}`), kind });
   };
 
   const ogVideo = ogMeta(html, 'og:video') ?? ogMeta(html, 'og:video:url');
@@ -37,10 +37,20 @@ function extractMeta(): MediaItem[] {
     const src = v.getAttribute('src');
     if (src && src.startsWith('http')) push(src, 'video', 'video');
   }
-  for (const url of scanVideoUrls([html])) push(url, 'video', 'video');
+  // Only scan raw page JSON for more video URLs when nothing simpler
+  // matched: the scan also finds sd/hd variants of the same video.
+  if (!items.length) {
+    for (const url of scanVideoUrls([html])) push(url, 'video', 'video');
+  }
 
   if (!items.length) {
-    for (const img of Array.from(doc.querySelectorAll('article img, img'))) {
+    // Scope to the post body first: a bare `img` scan also grabs avatars
+    // and UI icons all over the page. Tiny rendered images are UI chrome.
+    const scoped = Array.from(doc.querySelectorAll('article img, [role="article"] img'));
+    const pool = scoped.length ? scoped : Array.from(doc.querySelectorAll('[role="main"] img, main img'));
+    for (const img of pool) {
+      const natW = (img as HTMLImageElement).naturalWidth;
+      if (natW > 0 && natW < 100) continue;
       const fromSrcset = img.getAttribute('srcset') ? bestFromSrcset(img.getAttribute('srcset') as string) : null;
       push(fromSrcset ?? img.getAttribute('src'), 'image', 'image');
       if (items.length >= 100) break;

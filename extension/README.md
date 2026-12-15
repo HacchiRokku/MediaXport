@@ -28,6 +28,11 @@ automatically ("Extension detected" in the panel). For private/followers-only
 posts, just make sure you're logged into that site in this browser profile;
 the extension fetches media with your session and cookies never leave the device.
 
+Note: the bridge content script is only injected on `*.vercel.app` and
+localhost origins (deliberately narrow, so arbitrary websites can't drive
+your logged-in sessions). On a custom-domain deployment the extension will
+not be detected until its origin is added to the manifest matches.
+
 ## Store builds vs full builds
 
 | Build | YouTube | Distribution |

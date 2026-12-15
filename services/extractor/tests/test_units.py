@@ -276,7 +276,7 @@ def test_first_success_error_priority(tmp_path, monkeypatch):
     import app.extract as extract_mod
     from app.security import ApiError
 
-    async def fake_run(job, args):
+    async def fake_run(job, args, timeout=None):
         code = args[0]
         raise ApiError(code, code, 422)
 
@@ -414,3 +414,59 @@ def test_find_chrome_env_override(monkeypatch):
     from app.auth import find_chrome
     monkeypatch.setenv("CHROME_PATH", sys.executable)
     assert find_chrome() == sys.executable
+
+
+def test_first_success_clears_failed_attempt_leftovers(tmp_path, monkeypatch):
+    import asyncio as _asyncio
+    from types import SimpleNamespace
+
+    import app.extract as extract_mod
+
+    calls = {"n": 0}
+
+    async def fake_run(job, args, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            (job.workdir / "leftover.jpg").write_bytes(b"x")
+            raise ApiError("extractor_broken", "boom", 422)
+
+    monkeypatch.setattr(extract_mod, "_run", fake_run)
+    job = SimpleNamespace(workdir=tmp_path)
+    with pytest.raises(ApiError) as e:
+        _asyncio.run(extract_mod._first_success(job, [["a"], ["b"]]))
+    assert e.value.code == "extractor_broken"
+    assert not (tmp_path / "leftover.jpg").exists()
+
+
+def test_build_archive_zip_contents(tmp_path):
+    import zipfile
+    from types import SimpleNamespace
+
+    from app.jobs import JobManager
+
+    (tmp_path / "a.jpg").write_bytes(b"aaa")
+    (tmp_path / "b.jpg").write_bytes(b"bbb")
+    job = SimpleNamespace(workdir=tmp_path, files=[{"name": "a.jpg"}, {"name": "b.jpg"}])
+    archive = JobManager().build_archive(job)
+    with zipfile.ZipFile(archive) as zf:
+        assert zf.namelist() == ["a.jpg", "b.jpg"]
+        assert zf.read("a.jpg") == b"aaa"
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1/x.jpg",
+    "http://169.254.169.254/latest/meta-data",
+    "http://10.0.0.5/x.jpg",
+    "http://[::1]/x.jpg",
+])
+def test_public_host_guard_blocks_private(url):
+    from app.extract import _assert_public_host
+
+    with pytest.raises(ApiError):
+        _assert_public_host(url)
+
+
+def test_public_host_guard_allows_public_ip():
+    from app.extract import _assert_public_host
+
+    _assert_public_host("https://8.8.8.8/x.mp4")  # no raise

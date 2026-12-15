@@ -164,7 +164,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       }
       if (st.status === 'error') {
         const code = st.error?.code ?? 'internal';
-        setError(ERROR_MESSAGES[code] ?? st.error?.message ?? 'Download failed.');
+        setError(st.error?.message ?? ERROR_MESSAGES[code] ?? 'Download failed.');
         setPhase('error');
         return;
       }
@@ -172,6 +172,12 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       schedulePoll(id, attempt);
     } catch (e) {
       if (!mountedRef.current || id !== jobIdRef.current) return;
+      // One transient failure (Wi-Fi blip, tunnel hiccup) must not strand a
+      // job that is still running fine server-side: retry a few polls.
+      if (attempt < 4) {
+        schedulePoll(id, attempt);
+        return;
+      }
       setError(e instanceof Error ? e.message : 'Could not reach the extractor server.');
       setPhase('error');
     }
@@ -181,7 +187,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
     if (!mountedRef.current) return;
     const code = (e as { code?: string }).code;
     const message = e instanceof Error ? e.message : 'Download failed.';
-    setError(code ? (ERROR_MESSAGES[code] ?? message) : message);
+    setError(code && ERROR_MESSAGES[code] && code !== 'rate_limited' ? ERROR_MESSAGES[code] : message);
     setPhase('error');
   }
 
@@ -224,7 +230,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
             setPhase('running');
             setProgress(pct);
             setProgressLabel(label);
-          });
+          }, id);
           extJobIdRef.current = null;
           if (!mountedRef.current) return;
           setFiles(extFiles.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob, savedExternally: f.savedExternally })));
@@ -244,16 +250,22 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       }
 
       if (config.site === 'twitter') {
-        const direct = await extractXDirect(normalized, (label, pct) => {
+        try {
+          const direct = await extractXDirect(normalized, (label, pct) => {
+            if (!mountedRef.current) return;
+            setPhase('running');
+            setProgress(pct);
+            setProgressLabel(label);
+          });
           if (!mountedRef.current) return;
-          setPhase('running');
-          setProgress(pct);
-          setProgressLabel(label);
-        });
-        if (!mountedRef.current) return;
-        setFiles(direct.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob })));
-        setPhase('done');
-        return;
+          setFiles(direct.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob })));
+          setPhase('done');
+          return;
+        } catch (e) {
+          if (!extractorConfigured) throw e;
+          // fxtwitter can't do this post (e.g. private) — the server lane
+          // with a browser-login session still can. Fall through.
+        }
       }
 
       if (!extractorConfigured) {
@@ -321,7 +333,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
           onChange={(e) => setUrl(e.target.value)}
           placeholder={`Paste a ${config.site} post link`}
           disabled={busy}
-          className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-600 focus:border-white focus:outline-none disabled:opacity-50"
+          className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-400 focus:border-white focus:outline-none disabled:opacity-50"
         />
         <button
           type="submit"

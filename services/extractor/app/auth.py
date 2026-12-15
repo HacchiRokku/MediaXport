@@ -215,7 +215,7 @@ class AuthManager:
                 await s.task
             except BaseException:
                 pass
-        self._cleanup_browser(s)
+        await asyncio.to_thread(self._cleanup_browser, s)
         s.cookies_text = ""
 
     def _cleanup_browser(self, s: AuthSession) -> None:
@@ -260,7 +260,7 @@ class AuthManager:
                             s.cookies_text = text
                             s.status = "authorized"
                             s.expires_at = time.time() + AUTH_TTL_SEC
-                            self._cleanup_browser(s)
+                            await asyncio.to_thread(self._cleanup_browser, s)
                             asyncio.create_task(self._expire(s))
                             return
                 await asyncio.sleep(2)
@@ -268,7 +268,10 @@ class AuthManager:
             raise
         finally:
             if s.status in ("closed", "expired"):
-                self._cleanup_browser(s)
+                try:
+                    await asyncio.to_thread(self._cleanup_browser, s)
+                except Exception:
+                    pass
 
     async def _expire(self, s: AuthSession) -> None:
         delay = max(0.0, s.expires_at - time.time())
