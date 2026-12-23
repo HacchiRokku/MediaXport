@@ -1,14 +1,16 @@
 import { convertImage } from './lib/images';
 import { convertMedia } from './lib/media';
 import { convertOfficeToPdf } from './lib/office';
-import { convertPsToPdf, convertPsdToPdf } from './lib/ps';
+import { convertAiToPdf, convertAiToPng, convertPsToPdf, convertPsdToPdf, convertPsdToPng } from './lib/ps';
 import type { DownloadConfig } from './lib/extractor';
 import type { RunFn } from './lib/types';
 
 export interface Tool {
   id: string;
   label: string;
-  category: 'Media' | 'Office' | 'Adobe' | 'Download';
+  category: 'Photos' | 'Video' | 'Audio' | 'Office' | 'Adobe' | 'Download';
+  /** Adobe app the source format comes from, shown on the left of the card's conversion label. */
+  app?: string;
   from: string;
   to: string;
   accept: string;
@@ -27,7 +29,7 @@ export const tools: Tool[] = [
   {
     id: 'jpeg-to-png',
     label: 'JPEG to PNG',
-    category: 'Media',
+    category: 'Photos',
     from: 'JPG',
     to: 'PNG',
     accept: '.jpg,.jpeg',
@@ -37,7 +39,7 @@ export const tools: Tool[] = [
   {
     id: 'png-to-jpeg',
     label: 'PNG to JPEG',
-    category: 'Media',
+    category: 'Photos',
     from: 'PNG',
     to: 'JPG',
     accept: '.png',
@@ -47,7 +49,7 @@ export const tools: Tool[] = [
   {
     id: 'webp-to-png',
     label: 'WebP to PNG',
-    category: 'Media',
+    category: 'Photos',
     from: 'WEBP',
     to: 'PNG',
     accept: '.webp',
@@ -55,9 +57,19 @@ export const tools: Tool[] = [
     run: imageRun('png'),
   },
   {
+    id: 'avif-to-png',
+    label: 'AVIF to PNG',
+    category: 'Photos',
+    from: 'AVIF',
+    to: 'PNG',
+    accept: '.avif',
+    note: 'Animated AVIF exports its first frame. Needs a browser with AVIF support.',
+    run: imageRun('png'),
+  },
+  {
     id: 'gif-to-mp4',
     label: 'GIF to MP4',
-    category: 'Media',
+    category: 'Video',
     from: 'GIF',
     to: 'MP4',
     accept: '.gif',
@@ -67,12 +79,42 @@ export const tools: Tool[] = [
   {
     id: 'webm-to-mp4',
     label: 'WebM to MP4',
-    category: 'Media',
+    category: 'Video',
     from: 'WEBM',
     to: 'MP4',
     accept: '.webm',
     note: 'Audio is carried over as AAC. Desktop recommended for big files.',
     run: (f, p) => convertMedia(f, 'webm', p),
+  },
+  {
+    id: 'mov-to-mp4',
+    label: 'MOV to MP4',
+    category: 'Video',
+    from: 'MOV',
+    to: 'MP4',
+    accept: '.mov',
+    note: 'Re-encoded to H.264 + AAC MP4. Desktop recommended for big files.',
+    run: (f, p) => convertMedia(f, 'mov', p),
+  },
+  {
+    id: 'wav-to-mp3',
+    label: 'WAV to MP3',
+    category: 'Audio',
+    from: 'WAV',
+    to: 'MP3',
+    accept: '.wav',
+    note: 'Audio re-encoded as VBR MP3 (~190 kbps). Engine downloads on first use.',
+    run: (f, p) => convertMedia(f, 'wav', p),
+  },
+  {
+    id: 'aac-to-mp3',
+    label: 'AAC to MP3',
+    category: 'Audio',
+    from: 'AAC',
+    to: 'MP3',
+    accept: '.aac',
+    note: 'Audio re-encoded as VBR MP3 (~190 kbps). Engine downloads on first use.',
+    run: (f, p) => convertMedia(f, 'aac', p),
   },
   {
     id: 'docx-to-pdf',
@@ -108,6 +150,7 @@ export const tools: Tool[] = [
     id: 'ps-to-pdf',
     label: 'PS / EPS to PDF',
     category: 'Adobe',
+    app: 'PostScript',
     from: 'PS·EPS',
     to: 'PDF',
     accept: '.ps,.eps',
@@ -115,14 +158,48 @@ export const tools: Tool[] = [
     run: convertPsToPdf,
   },
   {
-    id: 'psd-to-pdf',
-    label: 'PSD to PDF',
+    id: 'psd-to-png',
+    label: 'PSD / PSB to PNG',
     category: 'Adobe',
-    from: 'PSD',
+    app: 'Photoshop',
+    from: 'PSD·PSB',
+    to: 'PNG',
+    accept: '.psd,.psb',
+    note: 'Flattened composite only — layers are not preserved.',
+    run: convertPsdToPng,
+  },
+  {
+    id: 'psd-to-pdf',
+    label: 'PSD / PSB to PDF',
+    category: 'Adobe',
+    app: 'Photoshop',
+    from: 'PSD·PSB',
     to: 'PDF',
-    accept: '.psd',
+    accept: '.psd,.psb',
     note: 'Flattened composite only — layers are not preserved.',
     run: convertPsdToPdf,
+  },
+  {
+    id: 'ai-to-png',
+    label: 'AI / EPS to PNG',
+    category: 'Adobe',
+    app: 'Illustrator',
+    from: 'AI·EPS',
+    to: 'PNG',
+    accept: '.ai,.eps',
+    note: 'Rendered at 144 dpi with transparency, first page only. Ghostscript (~17 MB first use).',
+    run: convertAiToPng,
+  },
+  {
+    id: 'ai-to-pdf',
+    label: 'AI / EPS to PDF',
+    category: 'Adobe',
+    app: 'Illustrator',
+    from: 'AI·EPS',
+    to: 'PDF',
+    accept: '.ai,.eps',
+    note: 'Illustrator/PostScript artwork via Ghostscript (~17 MB first use).',
+    run: convertAiToPdf,
   },
   {
     id: 'yt-mp4',

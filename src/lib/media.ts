@@ -3,7 +3,7 @@ import { replaceExt } from './download';
 import type { ConvertResult, ProgressFn } from './types';
 
 // ffmpeg.wasm (single-thread core, self-hosted under /ffmpeg/) converts
-// GIF->MP4 and WebM->MP4 entirely in memory. The core is ~31 MB on disk
+// GIF/WebM/MOV->MP4 and WAV/AAC->MP3 entirely in memory. The core is ~31 MB on disk
 // but only fetched on first media conversion. Files are copied into
 // MEMFS, so large inputs cost roughly 2-3x their size in RAM.
 const MAX_BYTES = 150 * 1024 * 1024;
@@ -74,17 +74,18 @@ function hintFor(logs: string): string | null {
 
 export async function convertMedia(
   file: File,
-  kind: 'gif' | 'webm',
+  kind: 'gif' | 'webm' | 'mov' | 'wav' | 'aac',
   onProgress: ProgressFn,
 ): Promise<ConvertResult> {
   if (file.size > MAX_BYTES) {
     throw new Error(`File is ${Math.round(file.size / 1024 / 1024)} MB — the in-browser limit is 150 MB.`);
   }
-  onProgress(null, 'Loading the video engine (first use only, ~40 MB)…');
+  onProgress(null, 'Loading the media engine (first use only, ~40 MB)…');
   progressCb = onProgress;
   const ff = await getFFmpeg();
   const input = `input.${kind}`;
-  const output = 'output.mp4';
+  const isAudio = kind === 'wav' || kind === 'aac';
+  const output = isAudio ? 'output.mp3' : 'output.mp4';
   // Deletes must run while the worker is still alive, so remember the
   // failure, clean up in `finally`, then terminate the wedged instance.
   let result: ConvertResult | null = null;
@@ -110,7 +111,9 @@ export async function convertMedia(
     const args =
       kind === 'gif'
         ? ['-i', input, '-vf', `fps=30,${even}`, '-c:v', 'libx264', '-movflags', '+faststart', output]
-        : ['-i', input, '-vf', even, '-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart', output];
+        : isAudio
+          ? ['-i', input, '-vn', '-c:a', 'libmp3lame', '-q:a', '2', output]
+          : ['-i', input, '-vf', even, '-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart', output];
     logTail = [];
     const code = await ff.exec(args);
     if (code !== 0) {
@@ -122,9 +125,9 @@ export async function convertMedia(
     const data = await ff.readFile(output);
     if (typeof data === 'string') throw new Error('Unexpected ffmpeg output');
     const blob = new Blob([data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer], {
-      type: 'video/mp4',
+      type: isAudio ? 'audio/mpeg' : 'video/mp4',
     });
-    result = { blob, filename: replaceExt(file.name, 'mp4') };
+    result = { blob, filename: replaceExt(file.name, isAudio ? 'mp3' : 'mp4') };
   } catch (e) {
     failure = e;
   } finally {

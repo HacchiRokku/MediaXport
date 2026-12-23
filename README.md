@@ -2,20 +2,20 @@
 
 Convert files locally in your browser — no uploads, no accounts.
 
-- **Media:** JPEG → PNG, PNG → JPEG (quality slider), WebP → PNG (canvas);
-  GIF → MP4, WebM → MP4 including AV1 (FFmpeg WASM, single-thread Project516 core with libdav1d)
+- **Photos:** JPEG → PNG, PNG → JPEG (quality slider), WebP → PNG, AVIF → PNG (canvas)
+- **Video:** GIF → MP4, WebM → MP4 including AV1, MOV → MP4 (FFmpeg WASM, single-thread Project516 core with libdav1d)
+- **Audio:** WAV → MP3, AAC → MP3 (same FFmpeg WASM core)
 - **Office:** DOCX / XLSX / PPTX → PDF (pure-TS `reamkit`, self-hosted substitute fonts)
-- **Adobe:** PS/EPS → PDF (Ghostscript WASM) and PSD → PDF (flattened composite) as separate tools
+- **Adobe:** PSD/PSB → PNG/PDF (flattened composite), AI/EPS → PNG/PDF and PS/EPS → PDF (Ghostscript WASM) as separate tools; cards are labelled with the Adobe app each format comes from
 - **Social downloads:** YouTube (MP4/MP3), Facebook, Instagram, X/Twitter, Reddit,
-  Threads (beta), TikTok, and Pixiv posts. With the browser extension
-  (`extension/`, loaded unpacked or from the stores) extraction + downloading
-  happen locally in your browser with your own logged-in sessions — no server
-  needed (X also works extension-free via fxtwitter). Without the extension,
-  the same tools fall back to a small local extractor service
-  (`services/extractor/`, yt-dlp + gallery-dl); YouTube currently uses that
-  server lane. Public posts usually need no login; private posts need an
-  authorized session (extension uses your browser profile; server lane offers
-  browser login on native installs) — see below
+  Threads (beta), TikTok, and Pixiv posts — **extension-only**. With the browser
+  extension (`extension/`, loaded unpacked or from the stores) extraction +
+  downloading happen locally in your browser with your own logged-in sessions —
+  no server involved (X also works extension-free via fxtwitter). Without the
+  extension, only X/Twitter works; every other tool prompts to install it. The
+  `services/extractor/` server lane is no longer wired into the site. Public
+  posts usually need no login; private posts need your logged-in browser
+  session (the extension uses your browser profile) — see below
 
 Deferred past MVP: PDF → DOCX/XLSX/PPTX (lossy extraction).
 
@@ -23,11 +23,11 @@ Deferred past MVP: PDF → DOCX/XLSX/PPTX (lossy extraction).
 
 - **Converters:** files never leave the tab. Engines and fonts are self-hosted;
   FFmpeg/Ghostscript download once on first use of those tools.
-- **Social downloads:** the extractor (on *your* machine) fetches the post and
-  streams the file to your browser. It sees the URL and your IP; browser-login
-  session cookies live only in extractor memory, are written to a per-job temp
-  file, and deleted right after extraction. Downloaded files sit in a temp folder
-  for 30 minutes, then are deleted. URLs, cookies, and file bodies are never logged.
+- **Social downloads:** the extension (in *your* browser) fetches the post and
+  downloads the file locally. It sees the URL and your IP; your logged-in
+  session cookies stay in your browser profile and are never sent anywhere but
+  the source site itself. Nothing is staged on a server. URLs, cookies, and
+  file bodies are never logged.
 
 ## Develop
 
@@ -100,9 +100,9 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
 |---|---|
 | `src/tools.ts` | Tool registry — add a tool by adding an entry |
 | `src/lib/images.ts` | Canvas re-encode (no dependencies) |
-| `src/lib/media.ts` | FFmpeg singleton (Project516 ST core w/ libdav1d), GIF/WebM → MP4; odd dimensions auto-evened via scale filter, FFmpeg exit code + log tail surfaced on failure, instance terminated/recreated after a failed exec |
+| `src/lib/media.ts` | FFmpeg singleton (Project516 ST core w/ libdav1d), GIF/WebM/MOV → MP4, WAV/AAC → MP3; odd dimensions auto-evened via scale filter, FFmpeg exit code + log tail surfaced on failure, instance terminated/recreated after a failed exec |
 | `src/lib/office.ts` | Reamkit DOCX/XLSX/PPTX → PDF with a **local** font provider (`/fonts/ream/*.ttf`) instead of Ream's jsDelivr auto-download |
-| `src/lib/ps.ts` | Separate PS and PSD tools; magic-byte sniff validates the chosen tool, then Ghostscript (`psToPdf`) or PSD composite/layer-flatten (`ag-psd` + `pdf-lib`) |
+| `src/lib/ps.ts` | Separate PS, PSD and AI tools; magic-byte sniff validates the chosen tool, then Ghostscript (`gsConvert`: pdfwrite/pngalpha) or PSD composite/layer-flatten (`ag-psd` + `pdf-lib`) |
 | `src/lib/extractor.ts` + `src/components/DownloadPanel.tsx` | Site downloader client: per-site host validation, browser-login sessions (memory-only session IDs), job create/poll/cancel, ZIP for multi-item posts |
 | `services/extractor/` | Local FastAPI service: async jobs spawning yt-dlp/gallery-dl (ffmpeg/Deno in Docker), per-site host allowlists, per-job temp dir + ephemeral cookies file (deleted after extraction), 500 MB/1 GB caps, rate limits, 30-min TTL cleanup |
 | `scripts/copy-assets.mjs` | Copies FFmpeg core + Ghostscript WASM from `node_modules` to `public/` (gitignored; regenerated on dev/build) |
@@ -113,6 +113,9 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
   Ream reports fidelity losses; the UI surfaces the count.
 - Non-Latin scripts (CJK, Arabic, …) in Office docs render with missing
   glyphs — script fonts are not self-hosted yet.
+- INDD → PDF and AI/EPS → SVG aren't offered: INDD is a proprietary layout
+  format with no in-browser renderer (export PDF from InDesign; linked images
+  aren't embedded), and the bundled Ghostscript WASM build has no SVG device.
 - Video conversion caps input at 150 MB; mobile Safari may OOM far earlier
   (desktop recommended). Long 1080p conversions run at ~0.3× realtime in WASM
   (a 2-minute clip takes several minutes — progress is accurate, patience
@@ -121,13 +124,11 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
   released extractor yet — beta only), YouTube/Meta may bot-check even residential
   IPs, and login sessions used from a different IP can trigger account checkpoints —
   use a secondary account for testing. Public posts on X/Reddit/Pixiv/YouTube
-  usually need no login; private posts always need an authorized session
-  (browser login on native installs).
-- Explicit MP4 jobs (YouTube) guarantee playable H.264+AAC output — VP9/AV1-only
-  sources are transcoded server-side (caps: 250 MB input, 180 s) or fail with an
-  honest codec error instead of a broken file.
-- Extractor rate limiting is in-memory per process; the service only runs while
-  your machine (and tunnel) is up.
+  usually need no login; private posts always need your logged-in browser
+  session (the extension runs in your profile).
+- Downloads are extension-only: without the extension only X/Twitter works
+  (fxtwitter). The `services/extractor/` server in this repo is no longer
+  called by the site; it remains as a standalone reference implementation.
 
 ## Licenses
 

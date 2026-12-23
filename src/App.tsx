@@ -10,7 +10,7 @@ function resolveHashId(hash: string): string {
   return tools.some((t) => t.id === id) ? id : tools[0].id;
 }
 
-const GROUP_ORDER: Tool['category'][] = ['Media', 'Office', 'Adobe', 'Download'];
+const GROUP_ORDER: Tool['category'][] = ['Photos', 'Video', 'Audio', 'Office', 'Adobe', 'Download'];
 
 const SOURCE_URL = import.meta.env.VITE_SOURCE_URL as string | undefined;
 const YEAR = new Date().getFullYear();
@@ -69,9 +69,9 @@ export default function App() {
             On your device.
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400">
-            Media, Office and Adobe files — converted locally in your browser.
-            No uploads, no accounts. Social downloads run through a small extractor server you
-            host yourself (see Privacy); local converters never upload.
+            Photos, video, audio, Office and Adobe files — converted locally in your browser.
+            No uploads, no accounts. Social downloads run through the browser extension with
+            your own logged-in sessions (see Privacy); local converters never upload.
           </p>
           <div className="mt-8 flex flex-wrap gap-3 text-sm">
             <a href="#convert" className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200">
@@ -96,19 +96,19 @@ export default function App() {
                     <span
                       role="status"
                       aria-live="polite"
-                      className="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-950 px-3 py-1 text-xs"
+                      className="inline-flex items-center gap-2 border border-zinc-800 bg-zinc-950 px-3 py-1 text-xs"
                     >
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 shrink-0 rounded-full ${
+                        className={`h-2 w-2 shrink-0 ${
                           extInfo
-                            ? 'bg-emerald-400'
+                            ? 'bg-white'
                             : extInfo === null
                               ? 'bg-red-500'
                               : 'animate-pulse bg-zinc-500'
                         }`}
                       />
-                      <span className={extInfo ? 'text-emerald-300' : extInfo === null ? 'text-red-300' : 'text-zinc-400'}>
+                      <span className={extInfo ? 'text-zinc-200' : extInfo === null ? 'text-red-300' : 'text-zinc-400'}>
                         {extInfo
                           ? `Extension detected · ${extInfo.build} build`
                           : extInfo === null
@@ -133,7 +133,8 @@ export default function App() {
                             : 'border-zinc-800 bg-zinc-950 hover:border-zinc-500'
                         }`}
                       >
-                        <span className="flex items-center justify-end text-xs text-zinc-400">
+                        <span className="flex items-center justify-between text-xs text-zinc-400">
+                          <span>{tool.app ?? ''}</span>
                           <span>
                             {tool.from} → {tool.to}
                           </span>
@@ -167,7 +168,7 @@ export default function App() {
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <div className="border border-zinc-800 bg-zinc-950 p-4">
               <h3 className="font-bold text-white">Converters</h3>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+              <p className="mt-2 text-justify text-sm leading-relaxed text-zinc-400">
                 Converted on your device. Files are never uploaded — open DevTools → Network while
                 converting and you will see no requests carrying your file. Engines (FFmpeg,
                 Ghostscript, fonts) are self-hosted and download once, only when a tool needs them.
@@ -175,13 +176,13 @@ export default function App() {
             </div>
             <div className="border border-zinc-800 bg-zinc-950 p-4">
               <h3 className="font-bold text-white">Social downloads</h3>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+              <p className="mt-2 text-justify text-sm leading-relaxed text-zinc-400">
                 With the browser extension, extraction and downloading happen in your browser using
                 your own logged-in sessions — cookies never leave this device and nothing passes
-                through a mediaxport server. Without the extension, X/Twitter still works via
-                fxtwitter (below), and other tools fall back to the local extractor server on your
-                own machine: it sees the post URL and your IP, holds any browser-login session only
-                in memory, and deletes staged files after 30 minutes.
+                through a mediaxport server. Downloads are extension-only: without the extension,
+                only X/Twitter still works (via fxtwitter, below) and every other tool prompts you
+                to install it. The extension sees the post URL and your IP, the same as opening
+                the post yourself.
               </p>
               <p className="mt-3 text-sm font-bold text-zinc-200">Who else sees network traffic</p>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed text-zinc-400">

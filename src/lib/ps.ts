@@ -1,31 +1,86 @@
 import { replaceExt } from './download';
 import type { ConvertResult, ProgressFn } from './types';
 
-// Two entry points: PS/EPS -> PDF via Ghostscript WASM (self-hosted under
-// /gs/, ~17 MB, lazy-loaded) and PSD -> PDF via the flattened composite
-// (ag-psd -> canvas -> pdf-lib). Magic bytes (%!PS / %! = PostScript,
-// 8BPS = Photoshop) validate that the dropped file matches the chosen tool.
+// PS/EPS and AI (PostScript- or PDF-based) -> PDF/PNG via Ghostscript WASM
+// (self-hosted under /gs/, ~17 MB, lazy-loaded); PSD/PSB -> PNG/PDF via the
+// flattened composite (ag-psd -> canvas -> pdf-lib). Magic bytes
+// (%!PS = PostScript, %PDF = PDF-based AI, 8BPS = Photoshop incl. PSB)
+// validate that the dropped file matches the chosen tool.
+const DOS_EPS_MAGIC = [0xc5, 0xd0, 0xd3, 0xc6];
+
 function sniff(bytes: Uint8Array): 'ps' | 'psd' {
+  // DOS/Windows binary EPS starts with a 30-byte header before the %!PS section.
+  if (DOS_EPS_MAGIC.every((b, i) => bytes[i] === b)) return 'ps';
   const head = new TextDecoder().decode(bytes.slice(0, 4));
-  if (head.startsWith('%!PS') || head.startsWith('%!')) return 'ps';
   if (head === '8BPS') return 'psd';
-  throw new Error('Unrecognised file — expected a PostScript (.ps/.eps) or Photoshop (.psd) file');
+  // Tolerate a BOM / leading whitespace before %!PS (Ghostscript accepts both).
+  // Modern .ai files are PDF-based (%PDF header) and take the same path.
+  const text = new TextDecoder().decode(bytes.slice(0, 64)).replace(/^\uFEFF\s*/, '');
+  if (text.startsWith('%!') || text.startsWith('%PDF')) return 'ps';
+  throw new Error('Unrecognised file — expected PostScript (.ps/.eps), Illustrator (.ai), or Photoshop (.psd/.psb)');
 }
 
-async function psToPdf(bytes: Uint8Array): Promise<Blob> {
+// Document %%BoundingBox size from the header, if present. Some producers
+// (Adobe InDesign/AGM) never call setpagesize and rely on this comment, so
+// pdfwrite's default Letter page clips their content (e.g. landscape spreads).
+function boundingBoxSize(bytes: Uint8Array): { w: number; h: number } | null {
+  const head = new TextDecoder().decode(bytes.slice(0, 8192));
+  const m = head.match(/%%BoundingBox:\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const w = Math.round(Number(m[3]) - Number(m[1]));
+  const h = Math.round(Number(m[4]) - Number(m[2]));
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+// EPSF in the header line marks an EPS (vs a full-page PS). For binary EPS the
+// PostScript section starts at the LE uint32 offset stored at bytes 4..8.
+function isEps(bytes: Uint8Array): boolean {
+  let off = 0;
+  if (DOS_EPS_MAGIC.every((b, i) => bytes[i] === b) && bytes.length > 8) {
+    off = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
+  }
+  if (off >= bytes.length) return false;
+  return new TextDecoder().decode(bytes.slice(off, off + 256)).includes('EPSF-');
+}
+
+// shortcut: this Ghostscript build has no SVG device, so AI/EPS -> SVG is not
+// offered; upgrade path is a Ghostscript build with gdevsvg compiled in.
+async function gsConvert(bytes: Uint8Array, format: 'pdf' | 'png'): Promise<Blob> {
   // Loaded from the self-hosted copy under /gs/ (see scripts/copy-assets.mjs);
   // importing the npm specifier would bundle a duplicate 17 MB wasm.
   const gsUrl: string = '/gs/index.js';
   const gsMod = (await import(/* @vite-ignore */ gsUrl)) as typeof import('@wasmedia/wghostscript');
   const gs = await gsMod.initWGhostscript();
-  const pdf = await gs.ops.psToPdf(bytes);
-  return new Blob([pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer], {
-    type: 'application/pdf',
+  // pdfwrite defaults to Letter with no page size set: EPS output ignores
+  // %%BoundingBox (drawing shrunk in a corner) and PS that relies on its
+  // header bounding box (InDesign spreads) gets clipped. Sizes set explicitly
+  // in the PostScript (setpagedevice) still win per page.
+  const bbox = boundingBoxSize(bytes);
+  const extra: string[] = isEps(bytes)
+    ? ['-dEPSCrop']
+    : bbox && !(bbox.w === 612 && bbox.h === 792)
+      ? [`-dDEVICEWIDTHPOINTS=${bbox.w}`, `-dDEVICEHEIGHTPOINTS=${bbox.h}`]
+      : [];
+  const outName = format === 'pdf' ? 'out.pdf' : 'out.png';
+  const device =
+    format === 'pdf' ? ['-sDEVICE=pdfwrite'] : ['-sDEVICE=pngalpha', '-r144', '-dFirstPage=1', '-dLastPage=1'];
+  // Modern .ai files are PDF-based; name the input to match so the right
+  // Ghostscript interpreter picks it up.
+  const inputName = new TextDecoder().decode(bytes.slice(0, 4)) === '%PDF' ? 'input.pdf' : 'input.ps';
+  const result = await gs.execute(
+    ['-dNOPAUSE', '-dBATCH', '-dSAFER', '-dQUIET', ...extra, ...device, '-o', outName, inputName],
+    new Map([[inputName, bytes]]),
+  );
+  const out = result.outputFiles.get(outName);
+  if (result.exitCode !== 0 || !out) {
+    throw new Error(`Ghostscript failed: ${result.stderr.trim() || `exit code ${result.exitCode}`}`);
+  }
+  return new Blob([out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer], {
+    type: format === 'pdf' ? 'application/pdf' : 'image/png',
   });
 }
 
-async function psdToPdf(bytes: Uint8Array): Promise<Blob> {
-  const { PDFDocument } = await import('pdf-lib');
+async function renderPsdCanvas(bytes: Uint8Array): Promise<HTMLCanvasElement> {
   const ag = await import('ag-psd');
   ag.initializeCanvas((w: number, h: number) => {
     const c = document.createElement('canvas');
@@ -69,6 +124,19 @@ async function psdToPdf(bytes: Uint8Array): Promise<Blob> {
     ctx.globalAlpha = 1;
     if (!drawn) throw new Error('No visible composite image or layers in this PSD');
   }
+  return canvas;
+}
+
+async function psdToPng(bytes: Uint8Array): Promise<Blob> {
+  const canvas = await renderPsdCanvas(bytes);
+  const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+  if (!png) throw new Error('PSD rendering failed');
+  return png;
+}
+
+async function psdToPdf(bytes: Uint8Array): Promise<Blob> {
+  const { PDFDocument } = await import('pdf-lib');
+  const canvas = await renderPsdCanvas(bytes);
   const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
   if (!png) throw new Error('PSD rendering failed');
   const doc = await PDFDocument.create();
@@ -81,32 +149,55 @@ async function psdToPdf(bytes: Uint8Array): Promise<Blob> {
   });
 }
 
-async function convert(file: File, onProgress: ProgressFn, expected: 'ps' | 'psd'): Promise<ConvertResult> {
+async function convert(
+  file: File,
+  onProgress: ProgressFn,
+  kind: 'ps' | 'psd',
+  format: 'pdf' | 'png',
+): Promise<ConvertResult> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const found = sniff(bytes);
-  if (found !== expected) {
+  if (found !== kind) {
     throw new Error(
-      expected === 'ps'
-        ? 'This looks like a PSD — use the PSD to PDF tool.'
-        : 'This looks like a PostScript file — use the PS / EPS to PDF tool.',
+      kind === 'ps'
+        ? 'This looks like a Photoshop file — use the PSD / PSB tools.'
+        : 'This looks like a PostScript/Illustrator file — use the PS / EPS or AI / EPS tools.',
     );
   }
   onProgress(
     null,
-    expected === 'ps' ? 'Interpreting PostScript (Ghostscript, ~17 MB first use)…' : 'Reading PSD composite…',
+    kind === 'ps' ? 'Converting with Ghostscript (~17 MB first use)…' : 'Reading Photoshop composite…',
   );
-  const blob = expected === 'ps' ? await psToPdf(bytes) : await psdToPdf(bytes);
+  const blob =
+    kind === 'ps' ? await gsConvert(bytes, format) : format === 'png' ? await psdToPng(bytes) : await psdToPdf(bytes);
   return {
     blob,
-    filename: replaceExt(file.name, 'pdf'),
-    note: expected === 'psd' ? 'Flattened composite only — PSD layers are not preserved' : undefined,
+    filename: replaceExt(file.name, format),
+    note:
+      kind === 'psd'
+        ? 'Flattened composite only — layers are not preserved'
+        : format === 'png'
+          ? 'First page only, rendered at 144 dpi'
+          : undefined,
   };
 }
 
 export function convertPsToPdf(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
-  return convert(file, onProgress, 'ps');
+  return convert(file, onProgress, 'ps', 'pdf');
+}
+
+export function convertAiToPdf(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
+  return convert(file, onProgress, 'ps', 'pdf');
+}
+
+export function convertAiToPng(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
+  return convert(file, onProgress, 'ps', 'png');
 }
 
 export function convertPsdToPdf(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
-  return convert(file, onProgress, 'psd');
+  return convert(file, onProgress, 'psd', 'pdf');
+}
+
+export function convertPsdToPng(file: File, onProgress: ProgressFn): Promise<ConvertResult> {
+  return convert(file, onProgress, 'psd', 'png');
 }
