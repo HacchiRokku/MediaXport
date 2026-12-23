@@ -1,21 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes, saveBlob } from '../lib/download';
-import {
-  ERROR_MESSAGES,
-  createJob,
-  deleteJob,
-  extractorConfigured,
-  forgetBrowserLogin,
-  jobArchiveUrl,
-  jobFileUrl,
-  pollBrowserLogin,
-  pollJob,
-  probeBrowserLogin,
-  setServerOverride,
-  startBrowserLogin,
-  validateSiteUrl,
-  type DownloadConfig,
-} from '../lib/extractor';
+import { ERROR_MESSAGES, validateSiteUrl, type DownloadConfig } from '../lib/extractor';
 import {
   cancelExtensionJob,
   downloadViaExtension,
@@ -53,148 +38,29 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
   const [progress, setProgress] = useState<number | null>(null);
   const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const [files, setFiles] = useState<PanelFile[]>([]);
-  const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const jobIdRef = useRef<string | null>(null);
   const extJobIdRef = useRef<string | null>(null);
-  const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const [previewItems, setPreviewItems] = useState<PreviewItem[]>([]);
-  const [serverDraft, setServerDraft] = useState('');
-  const [browserLoginAvailable, setBrowserLoginAvailable] = useState<boolean | null>(null);
-  const [authId, setAuthId] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<string | null>(null);
-  const authIdRef = useRef<string | null>(null);
-  const authTimerRef = useRef<number | null>(null);
   const extInfo = extInfoProp;
 
   const busy = phase === 'submitting' || phase === 'queued' || phase === 'running';
 
   useEffect(() => {
     mountedRef.current = true;
-    if (extractorConfigured) {
-      void probeBrowserLogin().then((v) => {
-        if (mountedRef.current) setBrowserLoginAvailable(v);
-      });
-    }
     return () => {
       mountedRef.current = false;
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      if (authTimerRef.current !== null) window.clearTimeout(authTimerRef.current);
-      if (jobIdRef.current) deleteJob(jobIdRef.current, true);
-      if (authIdRef.current) forgetBrowserLogin(authIdRef.current, true);
       if (extJobIdRef.current) cancelExtensionJob(extJobIdRef.current);
     };
   }, []);
-
-  function stopAuthPolling() {
-    if (authTimerRef.current !== null) {
-      window.clearTimeout(authTimerRef.current);
-      authTimerRef.current = null;
-    }
-  }
-
-  function scheduleAuthPoll(id: string) {
-    stopAuthPolling();
-    authTimerRef.current = window.setTimeout(() => void tickAuth(id), 1500);
-  }
-
-  async function tickAuth(id: string) {
-    if (!mountedRef.current) return;
-    try {
-      const st = await pollBrowserLogin(id);
-      if (!mountedRef.current) return;
-      setAuthStatus(st.status);
-      if (st.status === 'authorized') return;
-      if (st.status === 'expired' || st.status === 'closed') {
-        authIdRef.current = null;
-        setAuthId(null);
-        return;
-      }
-      scheduleAuthPoll(id);
-    } catch {
-      if (!mountedRef.current) return;
-      setAuthStatus('expired');
-      authIdRef.current = null;
-      setAuthId(null);
-    }
-  }
-
-  async function startLogin() {
-    setError(null);
-    try {
-      const s = await startBrowserLogin(config.site);
-      if (!mountedRef.current) {
-        forgetBrowserLogin(s.authSessionId, true);
-        return;
-      }
-      authIdRef.current = s.authSessionId;
-      setAuthId(s.authSessionId);
-      setAuthStatus('pending');
-      scheduleAuthPoll(s.authSessionId);
-    } catch (e) {
-      if (!mountedRef.current) return;
-      setError(e instanceof Error ? e.message : 'Could not start browser login.');
-    }
-  }
-
-  function forgetLogin() {
-    stopAuthPolling();
-    if (authIdRef.current) forgetBrowserLogin(authIdRef.current);
-    authIdRef.current = null;
-    setAuthId(null);
-    setAuthStatus(null);
-  }
-
-  function stopPolling() {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }
-
-  function schedulePoll(id: string, attempt: number) {
-    const delay = attempt < 10 ? 1000 : 1500;
-    timerRef.current = window.setTimeout(() => void tick(id, attempt + 1), delay);
-  }
-
-  async function tick(id: string, attempt: number) {
-    if (!mountedRef.current) return;
-    try {
-      const st = await pollJob(id);
-      if (!mountedRef.current || id !== jobIdRef.current) return;
-      setProgress(st.progress);
-      if (st.status === 'done') {
-        setFiles(st.files.map((f) => ({ name: f.name, size: f.size, kind: f.kind, url: jobFileUrl(id, f.name) })));
-        setPhase('done');
-        return;
-      }
-      if (st.status === 'error') {
-        const code = st.error?.code ?? 'internal';
-        setError(st.error?.message ?? ERROR_MESSAGES[code] ?? 'Download failed.');
-        setPhase('error');
-        return;
-      }
-      setPhase(st.status);
-      schedulePoll(id, attempt);
-    } catch (e) {
-      if (!mountedRef.current || id !== jobIdRef.current) return;
-      // One transient failure (Wi-Fi blip, tunnel hiccup) must not strand a
-      // job that is still running fine server-side: retry a few polls.
-      if (attempt < 4) {
-        schedulePoll(id, attempt);
-        return;
-      }
-      setError(e instanceof Error ? e.message : 'Could not reach the extractor server.');
-      setPhase('error');
-    }
-  }
 
   function failWith(e: unknown) {
     if (!mountedRef.current) return;
     const code = (e as { code?: string }).code;
     const message = e instanceof Error ? e.message : 'Download failed.';
-    setError(code && ERROR_MESSAGES[code] && code !== 'rate_limited' ? ERROR_MESSAGES[code] : message);
+    // Extension errors carry specific messages — show them as-is instead of
+    // flattening to the generic map (which exists for code-only failures).
+    setError(e instanceof Error && code ? message : code ? ERROR_MESSAGES[code] ?? message : message);
     setPhase('error');
   }
 
@@ -206,12 +72,8 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
     setPreviewItems([]);
     setProgress(null);
     setProgressLabel(null);
-    if (jobIdRef.current) deleteJob(jobIdRef.current, true);
-    jobIdRef.current = null;
-    setJobId(null);
     if (extJobIdRef.current) cancelExtensionJob(extJobIdRef.current);
     extJobIdRef.current = null;
-    stopPolling();
 
     let normalized: string;
     try {
@@ -246,64 +108,41 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
           return;
         } catch (e) {
           extJobIdRef.current = null;
-          const code = (e as { code?: string }).code;
-          if (!(config.site === 'youtube' && code === 'unsupported' && extractorConfigured)) throw e;
-          // Extension lane can't do YouTube yet — fall through to the server lane below.
+          throw e;
         }
       }
-      if (config.site === 'youtube' && ext && !ext.hasYoutube && !extractorConfigured) {
+      if (config.site === 'youtube' && ext && !ext.hasYoutube) {
         setError('YouTube downloading is in the full extension build — install it from GitHub Releases (store builds exclude YouTube).');
         setPhase('error');
         return;
       }
 
       if (config.site === 'twitter') {
-        try {
-          const direct = await extractXDirect(normalized, (label, pct) => {
-            if (!mountedRef.current) return;
-            setPhase('running');
-            setProgress(pct);
-            setProgressLabel(label);
-          });
+        const direct = await extractXDirect(normalized, (label, pct) => {
           if (!mountedRef.current) return;
-          setFiles(direct.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob })));
-          setPhase('done');
-          return;
-        } catch (e) {
-          if (!extractorConfigured) throw e;
-          // fxtwitter can't do this post (e.g. private) — the server lane
-          // with a browser-login session still can. Fall through.
-        }
-      }
-
-      if (!extractorConfigured) {
-        setError('Install the mediaxport extension to download from this site (or run the local extractor server — see README).');
-        setPhase('error');
+          setPhase('running');
+          setProgress(pct);
+          setProgressLabel(label);
+        });
+        if (!mountedRef.current) return;
+        setFiles(direct.map((f) => ({ name: f.name, size: f.size, kind: f.kind, blob: f.blob })));
+        setPhase('done');
         return;
       }
 
-      const useAuth = Boolean(authId && authStatus === 'authorized');
-      const id = await createJob(config.site, config.format, normalized, useAuth ? authId! : undefined);
-      if (!mountedRef.current) {
-        deleteJob(id, true);
-        return;
-      }
-      jobIdRef.current = id;
-      setJobId(id);
-      setPhase('queued');
-      schedulePoll(id, 0);
+      // No extension detected (Twitter's direct path above handles itself):
+      // downloads are extension-only now — there is no server lane.
+      setError('Install the mediaxport extension to download from this site.');
+      setPhase('error');
+      return;
     } catch (err) {
       failWith(err);
     }
   }
 
   async function cancel() {
-    stopPolling();
     if (extJobIdRef.current) cancelExtensionJob(extJobIdRef.current);
     extJobIdRef.current = null;
-    if (jobIdRef.current) deleteJob(jobIdRef.current);
-    jobIdRef.current = null;
-    setJobId(null);
     setPhase('idle');
     setProgress(null);
     setProgressLabel(null);
@@ -320,7 +159,13 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
     extJobIdRef.current = id;
     try {
       const extFiles = await downloadViaExtension(
-        chosen.map((i) => ({ name: i.name, kind: i.kind, url: i.url })),
+        chosen.map((i) => ({
+          name: i.name,
+          kind: i.kind,
+          url: i.url,
+          ...(i.mux ? { mux: i.mux } : {}),
+          ...(i.audioUrl ? { audioUrl: i.audioUrl } : {}),
+        })),
         (label, pct) => {
           if (!mountedRef.current) return;
           setPhase('running');
@@ -352,12 +197,11 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
   const buttonLabel =
     config.format === 'mp3' ? 'Download MP3' : config.format === 'mp4' ? 'Download MP4' : 'Download';
   const allBlobs = files.length > 0 && files.every((f) => f.blob);
-  const allUrls = files.length > 0 && files.every((f) => f.url);
   const selectedCount = previewItems.filter((i) => i.selected).length;
 
   return (
     <div>
-      <p className="mb-4 border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-400">
+      <p className="mb-4 border border-zinc-800 bg-zinc-950 px-3 py-2 text-justify hyphens-auto text-sm text-zinc-400">
         {config.help}
         {config.beta ? ' Experimental — may break when the site changes.' : ''}
       </p>
@@ -392,83 +236,13 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
         )}
       </form>
 
-      {!extInfo && !extractorConfigured && config.site !== 'twitter' && (
+      {!extInfo && config.site !== 'twitter' && (
         <p className="mt-3 text-xs text-zinc-400">
           Install the mediaxport extension (Chrome Web Store / Firefox AMO, or the full build from{' '}
           <a className="underline underline-offset-4 hover:text-white" href="https://github.com/HacchiRokku/MediaXport/releases">
             GitHub Releases
           </a>
           ) to download from this site. X/Twitter works without it.
-        </p>
-      )}
-
-      {!extInfo && (
-        <form
-          className="mt-2 flex flex-col gap-2 sm:flex-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setServerOverride(serverDraft.trim());
-            window.location.reload();
-          }}
-        >
-          <label htmlFor="mx-server-url" className="sr-only">
-            Extractor server URL
-          </label>
-          <input
-            id="mx-server-url"
-            type="url"
-            value={serverDraft}
-            onChange={(e) => setServerDraft(e.target.value)}
-            placeholder="Extractor server URL — paste a tunnel URL here (empty + save resets)"
-            className="min-w-0 flex-1 border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus-visible:outline-2 focus-visible:outline-white"
-          />
-          <button
-            type="submit"
-            className="border border-zinc-700 px-3 py-2 text-sm font-bold text-white hover:border-white focus-visible:outline-2 focus-visible:outline-white"
-          >
-            Use server
-          </button>
-        </form>
-      )}
-
-      {!extInfo && extractorConfigured && browserLoginAvailable === true && (
-        <div className="mt-4 border border-zinc-800 bg-zinc-950 px-3 py-3">
-          {authStatus === 'authorized' ? (
-            <p className="text-sm text-emerald-300">
-              Browser login active.{' '}
-              <button
-                type="button"
-                onClick={forgetLogin}
-                className="underline decoration-emerald-700 underline-offset-4 hover:text-emerald-200"
-              >
-                Forget login
-              </button>
-            </p>
-          ) : (
-            <>
-              <p className="text-sm text-zinc-400">
-                Private post? Log in with your browser — a real browser window opens on this
-                machine, you log in yourself, and the session is deleted when it closes.
-              </p>
-              <button
-                type="button"
-                disabled={busy || authStatus === 'pending'}
-                onClick={() => void startLogin()}
-                className="mt-2 border border-zinc-600 px-4 py-2 text-sm font-bold text-white hover:border-white disabled:opacity-40"
-              >
-                {authStatus === 'pending' ? 'Waiting for login in the browser window…' : 'Log in with browser (local only)'}
-              </button>
-              {authStatus === 'expired' && (
-                <span className="ml-3 text-sm text-zinc-400">Login expired — start again.</span>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {!extInfo && extractorConfigured && browserLoginAvailable === false && (
-        <p className="mt-3 text-xs text-zinc-400">
-          Browser login requires the extractor running natively on your computer (not Docker) —
-          private posts aren&apos;t accessible in this setup. Public posts still work.
         </p>
       )}
 
@@ -588,14 +362,6 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
               Download all (.zip)
             </button>
           )}
-          {files.length > 1 && allUrls && jobId && (
-            <a
-              href={jobArchiveUrl(jobId)}
-              className="mb-3 inline-block bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200"
-            >
-              Download all (.zip)
-            </a>
-          )}
           <ul className="space-y-3">
             {files.map((f) => (
               <li
@@ -617,19 +383,10 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                   >
                     Download
                   </button>
-                ) : f.url ? (
-                  <a href={f.url} className="bg-white px-4 py-2 font-bold text-black hover:bg-zinc-200">
-                    Download
-                  </a>
                 ) : null}
               </li>
             ))}
           </ul>
-          {jobId && allUrls && (
-            <p className="mt-3 text-xs text-zinc-400">
-              Files are kept on the extractor for 30 minutes, then deleted.
-            </p>
-          )}
         </div>
       )}
     </div>
