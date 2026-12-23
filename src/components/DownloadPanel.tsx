@@ -132,7 +132,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
 
       // No extension detected (Twitter's direct path above handles itself):
       // downloads are extension-only now — there is no server lane.
-      setError('Install the mediaxport extension to download from this site.');
+      setError('Install the MediaXport extension to download from this site.');
       setPhase('error');
       return;
     } catch (err) {
@@ -201,7 +201,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
 
   return (
     <div>
-      <p className="mb-4 border border-zinc-800 bg-zinc-950 px-3 py-2 text-justify hyphens-auto text-sm text-zinc-400">
+      <p className="mb-4 border border-zinc-800 bg-zinc-950 px-3 py-2 text-justify hyphens-auto text-sm text-zinc-300">
         {config.help}
         {config.beta ? ' Experimental — may break when the site changes.' : ''}
       </p>
@@ -216,7 +216,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
           onChange={(e) => setUrl(e.target.value)}
           placeholder={`Paste a ${config.site} post link`}
           disabled={busy}
-          className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-400 focus:border-white focus:outline-none disabled:opacity-50"
+          className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-300 focus:border-white focus:outline-none disabled:opacity-50"
         />
         <button
           type="submit"
@@ -237,8 +237,8 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       </form>
 
       {!extInfo && config.site !== 'twitter' && (
-        <p className="mt-3 text-xs text-zinc-400">
-          Install the mediaxport extension (Chrome Web Store / Firefox AMO, or the full build from{' '}
+        <p className="mt-3 text-xs text-zinc-300">
+          Install the MediaXport extension (Chrome Web Store / Firefox AMO, or the full build from{' '}
           <a className="underline underline-offset-4 hover:text-white" href="https://github.com/HacchiRokku/MediaXport/releases">
             GitHub Releases
           </a>
@@ -257,11 +257,11 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
             className="h-1.5 w-full overflow-hidden bg-zinc-800"
           >
             <div
-              className={`h-full bg-white transition-all ${progress === null ? 'w-1/3 animate-pulse' : ''}`}
+              className={`h-full bg-[#06A77D] transition-all ${progress === null ? 'w-1/3 animate-pulse' : ''}`}
               style={progress === null ? undefined : { width: `${progress}%` }}
             />
           </div>
-          <p className="mt-2 text-sm text-zinc-400">
+          <p className="mt-2 text-sm text-zinc-300">
             {progressLabel ?? (phase === 'queued' ? 'Queued…' : progress !== null ? `Downloading… ${Math.round(progress)}%` : 'Extracting from the source site…')}
           </p>
         </div>
@@ -298,7 +298,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                 setPreviewItems([]);
                 setPhase('idle');
               }}
-              className="px-3 py-2 text-sm text-zinc-400 hover:text-white"
+              className="px-3 py-2 text-sm text-zinc-300 hover:text-white"
             >
               Cancel
             </button>
@@ -320,7 +320,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                       }}
                     />
                   ) : (
-                    <span className="px-2 text-center text-xs text-zinc-400">{item.kind}</span>
+                    <span className="px-2 text-center text-xs text-zinc-300">{item.kind}</span>
                   )}
                   <label className="absolute right-2 top-2 flex items-center gap-1 rounded bg-black/70 px-1.5 py-1 text-xs text-white">
                     <input
@@ -338,7 +338,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                 <p className="truncate px-2 py-1.5 text-xs font-bold text-white" title={item.name}>
                   {item.name}
                 </p>
-                <p className="px-2 pb-2 text-xs text-zinc-400">{item.kind}</p>
+                <p className="px-2 pb-2 text-xs text-zinc-300">{item.kind}</p>
               </li>
             ))}
           </ul>
@@ -346,7 +346,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
       )}
 
       {error && (
-        <div role="alert" className="mt-4 border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-200">
+        <div role="alert" className="mt-4 border border-red-900 bg-red-950 px-3 py-2 text-sm text-red-200">
           {error}
         </div>
       )}
@@ -370,7 +370,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
               >
                 <div className="min-w-0">
                   <p className="truncate font-bold text-white">{f.name}</p>
-                  <p className="text-sm text-zinc-400">
+                  <p className="text-sm text-zinc-300">
                     {f.kind} · {formatBytes(f.size)}
                     {f.savedExternally ? ' · saved by the extension to your Downloads folder' : ''}
                   </p>

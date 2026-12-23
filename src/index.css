@@ -31,6 +31,53 @@ body {
 }
 
 ::selection {
-  background: #ffffff;
-  color: #000000;
+  background: #06A77D;
+  color: #ffffff;
+}
+
+/* Nothing-style dot matrix: dotted engineering grid + dot-matrix display type. */
+.dot-grid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.16) 1px, transparent 1.4px);
+  background-size: 14px 14px;
+}
+
+/* Technical corner ticks (OpenCode/engineering frame marks). */
+.tech-corners {
+  position: relative;
+}
+
+.tech-corners::before,
+.tech-corners::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.tech-corners::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.65);
+  border-left: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+.tech-corners::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+  border-right: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border: 2px solid #0a0a0a;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a0a;
 }

@@ -94,7 +94,7 @@ export function ToolPanel({ tool }: Props) {
       />
 
       {tool.id === 'png-to-jpeg' && (
-        <label className="mt-4 flex items-center gap-3 text-sm text-zinc-400">
+        <label className="mt-4 flex items-center gap-3 text-sm text-zinc-300">
           <span>JPEG quality</span>
           <input
             type="range"
@@ -116,14 +116,14 @@ export function ToolPanel({ tool }: Props) {
           {queue.map((q) => (
             <li key={q.id} className="flex items-center justify-between px-3 py-2 text-sm">
               <span className="truncate text-zinc-200">
-                {q.file.name} <span className="text-zinc-400">({formatBytes(q.file.size)})</span>
+                {q.file.name} <span className="text-zinc-300">({formatBytes(q.file.size)})</span>
               </span>
               <button
                 type="button"
                 disabled={running}
                 aria-label={`Remove ${q.file.name}`}
                 onClick={() => setQueue((prev) => prev.filter((x) => x.id !== q.id))}
-                className="px-2 text-zinc-400 hover:text-white disabled:opacity-40"
+                className="px-2 text-zinc-300 hover:text-white disabled:opacity-40"
               >
                 ×
               </button>
@@ -143,18 +143,18 @@ export function ToolPanel({ tool }: Props) {
             className="h-1.5 w-full overflow-hidden bg-zinc-800"
           >
             <div
-              className={`h-full bg-white transition-all ${progress.pct === null ? 'w-1/3 animate-pulse' : ''}`}
+              className={`h-full bg-[#06A77D] transition-all ${progress.pct === null ? 'w-1/3 animate-pulse' : ''}`}
               style={progress.pct === null ? undefined : { width: `${progress.pct}%` }}
             />
           </div>
-          <p className="mt-2 text-sm text-zinc-400">
+          <p className="mt-2 text-sm text-zinc-300">
             {progress.label ?? `Converting file ${current}…`}
           </p>
         </div>
       )}
 
       {errors.length > 0 && (
-        <div role="alert" className="mt-4 border border-red-900 bg-red-950/40 px-3 py-2 text-sm text-red-200">
+        <div role="alert" className="mt-4 border border-red-900 bg-red-950 px-3 py-2 text-sm text-red-200">
           {errors.map((e, i) => (
             <p key={i}>{e}</p>
           ))}
@@ -183,7 +183,7 @@ export function ToolPanel({ tool }: Props) {
             Clear
           </button>
         )}
-        <span className="text-sm text-zinc-400">No uploads — conversion happens in this tab.</span>
+        <span className="text-sm text-zinc-300">No uploads — conversion happens in this tab.</span>
       </div>
 
       {results.length > 0 && (
@@ -195,7 +195,7 @@ export function ToolPanel({ tool }: Props) {
             >
               <div className="min-w-0">
                 <p className="truncate font-bold text-white">{r.filename}</p>
-                <p className="text-sm text-zinc-400">
+                <p className="text-sm text-zinc-300">
                   from {r.sourceName} · {formatBytes(r.blob.size)}
                   {r.note ? ` · ${r.note}` : ''}
                 </p>

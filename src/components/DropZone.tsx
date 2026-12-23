@@ -34,8 +34,8 @@ export function DropZone({ accept, label, onFiles }: Props) {
         setDragOver(false);
         onFiles(Array.from(e.dataTransfer.files));
       }}
-      className={`cursor-pointer border border-dashed px-4 py-10 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-        dragOver ? 'border-white bg-zinc-900' : 'border-zinc-700 hover:border-zinc-500'
+      className={`tech-corners cursor-pointer border border-dashed px-4 py-10 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#06A77D] ${
+        dragOver ? 'border-[#06A77D] bg-zinc-900' : 'border-zinc-700 bg-zinc-950 hover:border-zinc-500'
       }`}
     >
       <input
@@ -51,8 +51,11 @@ export function DropZone({ accept, label, onFiles }: Props) {
           e.target.value = '';
         }}
       />
-      <p className="text-lg text-white">{label}</p>
-      <p className="mt-2 text-sm text-zinc-400">
+      <p className="flex items-center justify-center gap-2.5 text-lg text-white">
+        <span className="h-2 w-2 shrink-0 bg-[#06A77D]" aria-hidden="true" />
+        {label}
+      </p>
+      <p className="mt-2 text-sm text-zinc-300">
         Drag &amp; drop, click to browse, or paste (Ctrl/Cmd+V) — files stay on this device.
       </p>
     </div>
