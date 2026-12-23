@@ -92,9 +92,18 @@ export function pixivPageUrls(body: unknown): string[] {
   return out;
 }
 
+export interface RedditVideo {
+  /** DASH manifest (.mpd) URL. */
+  dashUrl?: string;
+  /** HLS manifest (.m3u8) URL. */
+  hlsUrl?: string;
+  /** Progressive fallback MP4 (single file; may lack audio). */
+  fallbackUrl?: string;
+}
+
 export interface RedditParse {
   items: MediaItem[];
-  dashUrl?: string;
+  video?: RedditVideo;
 }
 
 export function redditPostMedia(postRaw: unknown): RedditParse {
@@ -121,7 +130,8 @@ export function redditPostMedia(postRaw: unknown): RedditParse {
   }
   if (items.length) return { items };
   const destUrl = typeof post.url_overridden_by_dest === 'string' ? post.url_overridden_by_dest : '';
-  if (post.post_hint === 'image' || destUrl.includes('i.redd.it')) {
+  // External image posts (dest is a direct image file off-reddit) count too.
+  if (post.post_hint === 'image' || destUrl.includes('i.redd.it') || /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(destUrl)) {
     const clean = destUrl.replace(/&amp;/g, '&');
     if (clean) {
       items.push({
@@ -132,8 +142,17 @@ export function redditPostMedia(postRaw: unknown): RedditParse {
       return { items };
     }
   }
-  const fallback = rec(rec(rec(post.media).reddit_video)).fallback_url;
-  if (typeof fallback === 'string' && fallback) return { items: [], dashUrl: fallback };
+  // Video lives under media.reddit_video, but many posts only populate
+  // secure_media.reddit_video — read whichever is present.
+  const rv = rec(rec(post.media).reddit_video);
+  const sv = rec(rec(post.secure_media).reddit_video);
+  const v = Object.keys(rv).length ? rv : sv;
+  const str = (k: string) => (typeof v[k] === 'string' && v[k] ? (v[k] as string) : undefined);
+  const video: RedditVideo = {};
+  if (str('dash_url')) video.dashUrl = str('dash_url');
+  if (str('hls_url')) video.hlsUrl = str('hls_url');
+  if (str('fallback_url')) video.fallbackUrl = str('fallback_url');
+  if (Object.keys(video).length) return { items: [], video };
   return { items: [] };
 }
 

@@ -1,4 +1,4 @@
-import { ExtractorError, type MediaItem } from './types';
+import { ExtractorError, type MediaItem } from './types.ts';
 
 // Shared background-side helpers. Everything here runs in the extension
 // service worker / event page, where host_permissions bypass CORS and

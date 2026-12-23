@@ -99,6 +99,10 @@ export interface ExtPreviewItem {
   name: string;
   kind: string;
   url: string;
+  /** Streaming/adaptive source the extension muxes during download. */
+  mux?: 'dash' | 'hls' | 'files';
+  /** Second whole-file track (audio) for mux:'files' items. */
+  audioUrl?: string;
 }
 
 type ExtRequestResult =

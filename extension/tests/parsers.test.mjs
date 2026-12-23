@@ -88,7 +88,29 @@ test('reddit gallery + image + dash detection', () => {
     id: 'v1',
     media: { reddit_video: { fallback_url: 'https://v.redd.it/v1/DASH_360.mp4' } },
   });
-  assert.equal(video.dashUrl, 'https://v.redd.it/v1/DASH_360.mp4');
+  assert.equal(video.video.fallbackUrl, 'https://v.redd.it/v1/DASH_360.mp4');
+
+  // Video only under secure_media, with DASH + HLS manifests present.
+  const secure = redditPostMedia({
+    id: 'v2',
+    secure_media: {
+      reddit_video: {
+        fallback_url: 'https://v.redd.it/v2/DASH_360.mp4',
+        dash_url: 'https://v.redd.it/v2/DASHPlaylist.mpd',
+        hls_url: 'https://v.redd.it/v2/hls.m3u8',
+      },
+    },
+  });
+  assert.equal(secure.video.dashUrl, 'https://v.redd.it/v2/DASHPlaylist.mpd');
+  assert.equal(secure.video.hlsUrl, 'https://v.redd.it/v2/hls.m3u8');
+
+  // External image post (dest is a direct image file off-reddit).
+  const external = redditPostMedia({
+    id: 'x2',
+    post_hint: 'link',
+    url_overridden_by_dest: 'https://example.com/pic.png?size=large',
+  });
+  assert.equal(external.items[0].kind, 'image');
 });
 
 test('tiktok data search finds downloadAddr and slideshow images', () => {

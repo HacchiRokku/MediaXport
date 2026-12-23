@@ -6,6 +6,9 @@
   "permissions": ["tabs", "scripting", "downloads", "declarativeNetRequest"],
   "host_permissions": [
     "https://api.fxtwitter.com/*",
+    "https://*.youtube.com/*",
+    "https://youtubei.googleapis.com/*",
+    "https://*.googlevideo.com/*",
     "https://*.twimg.com/*",
     "https://www.reddit.com/*",
     "https://old.reddit.com/*",

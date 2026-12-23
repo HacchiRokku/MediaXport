@@ -17,6 +17,10 @@ export interface MediaItem {
   url: string;
   filename: string;
   kind: MediaKind;
+  /** Set for streamed/adaptive sources: downloadJob muxes the tracks with FFmpeg instead of fetching url directly. */
+  mux?: 'dash' | 'hls' | 'files';
+  /** Second whole-file track (audio) for mux:'files' items (e.g. YouTube adaptive formats). */
+  audioUrl?: string;
 }
 
 export class ExtractorError extends Error {

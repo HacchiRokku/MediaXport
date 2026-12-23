@@ -50,6 +50,17 @@ for (const t of targets) {
     __MX_BUILD__: JSON.stringify(t.store ? 'store' : 'full'),
   };
   await buildEntry('src/background.ts', join(dist, 'background.js'), define);
+  // FFmpeg host for Reddit DASH/HLS muxing: Chrome offscreen document
+  // (Firefox uses the same runner inline in its background page).
+  await buildEntry('src/offscreen.ts', join(dist, 'offscreen.js'), define);
+  cpSync(join(extDir, 'offscreen.html'), join(dist, 'offscreen.html'));
+  mkdirSync(join(dist, 'ffmpeg'), { recursive: true });
+  for (const f of ['ffmpeg-core.js', 'ffmpeg-core.wasm']) {
+    cpSync(join(root, 'node_modules/@project516/ffmpeg-wasm-core/dist/esm', f), join(dist, 'ffmpeg', f));
+  }
+  for (const f of ['worker.js', 'const.js', 'errors.js']) {
+    cpSync(join(root, 'node_modules/@ffmpeg/ffmpeg/dist/esm', f), join(dist, 'ffmpeg', f));
+  }
   await buildEntry('src/bridge.content.ts', join(dist, 'bridge.js'), define);
   await buildEntry('src/mainworld/meta.ts', join(dist, 'mainworld', 'meta.js'), define);
   await buildEntry('src/mainworld/tiktok.ts', join(dist, 'mainworld', 'tiktok.js'), define);

@@ -3,8 +3,9 @@ import { extractX } from './extractors/x';
 import { extractReddit } from './extractors/reddit';
 import { extractPixiv } from './extractors/pixiv';
 import { extractMeta, extractTiktok, type TabCtx } from './extractors/meta';
-import { extractYoutube } from './extractors/youtube';
+import { extractYoutube, extractYoutubeStub } from './extractors/youtube';
 import { ExtractorError, sanitizeFilename, type MediaItem, type SiteId } from './lib/types';
+import { muxUrlToMp4 } from './lib/ffmpegRunner';
 
 declare const __MX_YOUTUBE__: boolean;
 declare const __MX_BUILD__: string;
@@ -69,8 +70,10 @@ function makeCtx(): TabCtx {
   };
 }
 
-const EXTRACTORS: Record<SiteId, (ctx: TabCtx, url: string) => Promise<MediaItem[]>> = {
-  youtube: (ctx, url) => extractYoutube(ctx, url),
+const EXTRACTORS: Record<SiteId, (ctx: TabCtx, url: string, format?: string) => Promise<MediaItem[]>> = {
+  // Store builds exclude YouTube by policy: __MX_YOUTUBE__ is build-time
+  // replaced, so the real extractor is tree-shaken out of store bundles.
+  youtube: (ctx, url, format) => (__MX_YOUTUBE__ ? extractYoutube(ctx, url, format) : extractYoutubeStub()),
   facebook: (ctx, url) => extractMeta(ctx, url, 'facebook'),
   instagram: (ctx, url) => extractMeta(ctx, url, 'instagram'),
   twitter: (ctx, url) => extractX(ctx, url),
@@ -116,10 +119,96 @@ function toBase64(buf: Uint8Array): string {
   return btoa(s);
 }
 
-async function extractItems(site: SiteId, url: string): Promise<MediaItem[]> {
+// --- Reddit DASH/HLS mux --------------------------------------------------
+// Chrome: segment fetch + FFmpeg run in the offscreen document (service
+// workers die during long jobs); the result comes back here as base64 for
+// normal-size files, or the offscreen doc saves >50 MB itself via the
+// downloads API. Firefox has no offscreen API; its background page has a
+// DOM, so the same runner executes inline-supplied context there.
+
+const muxProgressCbs = new Map<string, (label: string, percent: number | null) => void>();
+
+interface ChromeOffscreen {
+  createDocument(opts: { url: string; reasons: string[]; justification: string }): Promise<void>;
+}
+
+async function ensureOffscreen(): Promise<ChromeOffscreen | null> {
+  const offscreen = (globalThis as { chrome?: { offscreen?: ChromeOffscreen } }).chrome?.offscreen;
+  if (!offscreen?.createDocument) return null;
+  try {
+    await offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['WORKERS'],
+      justification: 'Mux Reddit DASH/HLS video streams into a single MP4 with FFmpeg',
+    });
+    return offscreen;
+  } catch (e) {
+    // "Only a single offscreen document may be created" — it already exists.
+    return /single offscreen|already exists/i.test(e instanceof Error ? e.message : '') ? offscreen : null;
+  }
+}
+
+interface MuxOutcome {
+  size: number;
+  base64?: string;
+  savedExternally?: boolean;
+}
+
+async function runMuxItem(
+  item: MediaItem,
+  muxId: string,
+  signal: AbortSignal | undefined,
+  onProgress: (label: string, percent: number | null) => void,
+): Promise<MuxOutcome> {
+  const filename = sanitizeFilename(item.filename);
+  if ((await ensureOffscreen()) && typeof document === 'undefined') {
+    muxProgressCbs.set(muxId, onProgress);
+    const abort = () => {
+      void browser.runtime.sendMessage({ type: 'mx:mux-cancel', jobId: muxId }).catch(() => {});
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const res = (await browser.runtime.sendMessage({
+        type: 'mx:mux-run',
+        jobId: muxId,
+        url: item.url,
+        mux: item.mux,
+        audioUrl: item.audioUrl,
+        kind: item.kind,
+        filename,
+      })) as MuxOutcome & { error?: { code: string; message: string } } | undefined;
+      if (res?.error) throw new ExtractorError(res.error.code, res.error.message);
+      if (!res || typeof res.size !== 'number') throw new ExtractorError('extractor_broken', 'Muxing failed. Try again later.');
+      return res;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      muxProgressCbs.delete(muxId);
+    }
+  }
+  // Firefox background page (has a DOM for blob URLs) or Chrome SW fallback.
+  const bytes = await muxUrlToMp4(item.url, item.mux as 'dash' | 'hls' | 'files', (u, init) => fetch(u, init), {
+    signal,
+    onProgress,
+    audioUrl: item.audioUrl,
+    audioOnly: item.kind === 'audio',
+  });
+  if (bytes.length > DOWNLOADS_API_THRESHOLD && typeof document !== 'undefined') {
+    const blobUrl = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: 'video/mp4' }));
+    try {
+      const id = await browser.downloads.download({ url: blobUrl, filename, saveAs: false, conflictAction: 'uniquify' });
+      await downloadsComplete(id);
+      return { size: bytes.length, savedExternally: true };
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    }
+  }
+  return { size: bytes.length, base64: toBase64(bytes) };
+}
+
+async function extractItems(site: SiteId, url: string, format?: string): Promise<MediaItem[]> {
   const extractor = EXTRACTORS[site];
   if (!extractor) throw new ExtractorError('unsupported', 'Unknown site.');
-  return extractor(makeCtx(), url);
+  return extractor(makeCtx(), url, format);
 }
 
 async function downloadJob(port: Port, jobId: string, items: MediaItem[], signal?: AbortSignal): Promise<void> {
@@ -131,6 +220,17 @@ async function downloadJob(port: Port, jobId: string, items: MediaItem[], signal
     const filename = sanitizeFilename(item.filename);
     post({ type: 'progress', label: `Downloading ${i + 1} of ${items.length}…`, percent: Math.round((i / items.length) * 100) });
     try {
+    if (item.mux) {
+      const out = await runMuxItem(item, `${jobId}:${i}`, signal, (label, percent) => {
+        post({
+          type: 'progress',
+          label: `${label} (${i + 1} of ${items.length})`,
+          percent: percent === null ? null : Math.round(((i + percent / 100) / items.length) * 100),
+        });
+      });
+      files.push({ name: filename, kind: item.kind, size: out.size, base64: out.base64, savedExternally: out.savedExternally });
+      continue;
+    }
     const res = await fetch(item.url, { credentials: 'include', signal }).catch(() => {
       if (signal?.aborted) throw new ExtractorError('cancelled', 'Download cancelled.');
       throw new ExtractorError('extractor_broken', "The extractor couldn't reach the media file. Try again later.");
@@ -196,9 +296,9 @@ async function downloadJob(port: Port, jobId: string, items: MediaItem[], signal
   port.postMessage({ type: 'done', jobId, files });
 }
 
-async function runJob(port: Port, jobId: string, site: SiteId, url: string, signal?: AbortSignal): Promise<void> {
+async function runJob(port: Port, jobId: string, site: SiteId, url: string, signal?: AbortSignal, format?: string): Promise<void> {
   port.postMessage({ type: 'progress', jobId, label: 'Reading the post…' });
-  const items = await extractItems(site, url);
+  const items = await extractItems(site, url, format);
   await downloadJob(port, jobId, items, signal);
 }
 
@@ -209,7 +309,13 @@ function validItems(v: unknown): MediaItem[] | null {
     const it = raw as Partial<MediaItem> & { name?: unknown };
     const filename = typeof it?.filename === 'string' ? it.filename : typeof it?.name === 'string' ? it.name : null;
     if (typeof it?.url !== 'string' || !it.url.startsWith('http') || !filename || typeof it.kind !== 'string') return null;
-    out.push({ url: it.url, filename, kind: it.kind as MediaItem['kind'] });
+    out.push({
+      url: it.url,
+      filename,
+      kind: it.kind as MediaItem['kind'],
+      ...(it.mux === 'dash' || it.mux === 'hls' || it.mux === 'files' ? { mux: it.mux } : {}),
+      ...(typeof it.audioUrl === 'string' && it.audioUrl.startsWith('http') ? { audioUrl: it.audioUrl } : {}),
+    });
   }
   return out;
 }
@@ -224,7 +330,7 @@ browser.runtime.onConnect.addListener((port) => {
     controllers.delete(jobId);
   });
   port.onMessage.addListener((msg: unknown) => {
-    const m = msg as { type?: string; jobId?: string; site?: SiteId; url?: string; items?: unknown };
+    const m = msg as { type?: string; jobId?: string; site?: SiteId; url?: string; format?: string; items?: unknown };
     if (m.type !== 'extract' && m.type !== 'preview' && m.type !== 'download') return;
     if (!m.jobId) return;
     if (m.type !== 'download' && (!m.site || !m.url)) return;
@@ -234,8 +340,14 @@ browser.runtime.onConnect.addListener((port) => {
       m.type === 'preview'
         ? (async () => {
             port.postMessage({ type: 'progress', jobId: m.jobId, label: 'Reading the post…' });
-            const items = await extractItems(m.site as SiteId, m.url as string);
-            const preview = items.map((i) => ({ name: sanitizeFilename(i.filename), kind: i.kind, url: i.url }));
+            const items = await extractItems(m.site as SiteId, m.url as string, m.format);
+            const preview = items.map((i) => ({
+              name: sanitizeFilename(i.filename),
+              kind: i.kind,
+              url: i.url,
+              ...(i.mux ? { mux: i.mux } : {}),
+              ...(i.audioUrl ? { audioUrl: i.audioUrl } : {}),
+            }));
             port.postMessage({ type: 'preview', jobId: m.jobId, items: preview });
           })()
         : m.type === 'download'
@@ -244,7 +356,7 @@ browser.runtime.onConnect.addListener((port) => {
               if (!items) throw new ExtractorError('extractor_broken', 'Nothing selected to download.');
               await downloadJob(port, m.jobId as string, items, ac.signal);
             })()
-          : runJob(port, m.jobId, m.site as SiteId, m.url as string, ac.signal);
+          : runJob(port, m.jobId, m.site as SiteId, m.url as string, ac.signal, m.format);
     void job
       .finally(() => controllers.delete(m.jobId as string))
       .catch((e: unknown) => {
@@ -258,7 +370,11 @@ browser.runtime.onConnect.addListener((port) => {
 });
 
 browser.runtime.onMessage.addListener((msg: unknown) => {
-  const m = msg as { type?: string };
+  const m = msg as { type?: string; jobId?: string; label?: string; percent?: number | null };
+  if (m?.type === 'mx:mux-progress') {
+    muxProgressCbs.get(m.jobId ?? '')?.(m.label ?? 'Muxing video…', typeof m.percent === 'number' ? m.percent : null);
+    return;
+  }
   if (m?.type === 'mx:ping') {
     return Promise.resolve({
       version: browser.runtime.getManifest().version,

@@ -18,6 +18,8 @@ jobs:
       - run: npm run check:privacy
       - run: npm run build
       - run: npm run test:ext
+      - run: ./node_modules/.bin/tsc -p extension/tsconfig.json
+      - run: npm run ext:build
 
   extractor:
     runs-on: ubuntu-latest
