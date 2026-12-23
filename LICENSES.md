@@ -66,12 +66,3 @@ SIL Open Font License 1.1 (OFL). License texts ship with the fonts.
 | OpenMono | SIL OFL 1.1 | `/fonts/openmono-OFL.txt` |
 | Carlito, Caladea, Arimo, Tinos (substitute fonts) | SIL OFL 1.1 | `/fonts/ream/OFL.txt` |
 
-## Notes
-
-- The footer shows the copyleft, Unlicense and font licenses above
-  (the "major licenses"); everything else is cited here only.
-- `yt-dlp` and `gallery-dl` versions are pinned in
-  `services/extractor/requirements.txt`. The extractor service is no
-  longer called by the site (downloads are extension-only) but remains
-  in this repository under AGPL-3.0, so its dependencies are cited here
-  for completeness.
