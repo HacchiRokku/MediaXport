@@ -15,6 +15,9 @@ const jobs = [
   ['node_modules/@ffmpeg/ffmpeg/dist/esm/worker.js', 'public/ffmpeg/worker.js'],
   ['node_modules/@ffmpeg/ffmpeg/dist/esm/const.js', 'public/ffmpeg/const.js'],
   ['node_modules/@ffmpeg/ffmpeg/dist/esm/errors.js', 'public/ffmpeg/errors.js'],
+  // AGPL license texts ship alongside the binaries they cover.
+  ['node_modules/@project516/ffmpeg-wasm-core/LICENSE', 'public/ffmpeg/LICENSE'],
+  ['node_modules/@project516/ffmpeg-wasm-core/NOTICE', 'public/ffmpeg/NOTICE'],
 ];
 
 // Clean output dirs first so removed/renamed engine files never linger.
@@ -45,4 +48,5 @@ cpSync(gsDist, join(root, 'public/gs'), {
   recursive: true,
   filter: (src) => !src.endsWith('.map') && !src.endsWith('.d.ts'),
 });
+cpSync(join(root, 'node_modules/@wasmedia/wghostscript/LICENSE'), join(root, 'public/gs/LICENSE'));
 console.log('copy-assets: public/gs/ (wghostscript wrapper + wasm)');

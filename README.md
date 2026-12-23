@@ -135,7 +135,9 @@ vercel --prod      # or connect the git repo; build command is `npm run build`
 This repository's own code (frontend + extractor service) is licensed under the
 **GNU AGPL v3** — see [`LICENSE`](LICENSE). That matches the copyleft obligations
 of the AGPL components shipped in the built site (their WASM binaries are *not*
-committed; `scripts/copy-assets.mjs` copies them from npm at build time).
+committed; `scripts/copy-assets.mjs` copies them from npm at build time, license
+texts included). Full citations: [`LICENSES.md`](LICENSES.md) — the site footer
+shows only the major licenses and links there.
 
 Third-party components (direct dependencies; full metadata in
 `package-lock.json` / `services/extractor/requirements.txt`):
@@ -150,6 +152,7 @@ Third-party components (direct dependencies; full metadata in
 | `fastapi` | MIT |
 | `uvicorn`, `websockets` | BSD-3-Clause |
 | `curl-cffi` | MIT |
-| `@ffmpeg/ffmpeg`, `@ffmpeg/util`, `reamkit`, `ag-psd`, `pdf-lib`, `react`, `react-dom`, `tailwindcss`/`@tailwindcss/vite`, `vite`, `@vitejs/plugin-react`, `oxlint` | MIT |
+| `@ffmpeg/ffmpeg`, `@ffmpeg/util`, `reamkit`, `ag-psd`, `pdf-lib`, `react`, `react-dom`, `tailwindcss`/`@tailwindcss/vite`, `vite`, `@vitejs/plugin-react`, `oxlint`, `esbuild`, `webextension-polyfill` | MIT |
 | `typescript` (dev only) | Apache-2.0 |
+| `@types/*` (dev only) | MIT |
 | Fonts: OpenMono, Carlito, Caladea, Arimo, Tinos | SIL OFL 1.1 (texts in `public/fonts/` and `public/fonts/ream/`) |
