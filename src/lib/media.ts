@@ -74,7 +74,7 @@ function hintFor(logs: string): string | null {
 
 export async function convertMedia(
   file: File,
-  kind: 'gif' | 'webm' | 'mov' | 'wav' | 'aac',
+  kind: 'gif' | 'webm' | 'mov' | 'wav' | 'aac' | 'm4a',
   onProgress: ProgressFn,
 ): Promise<ConvertResult> {
   if (file.size > MAX_BYTES) {
@@ -84,7 +84,7 @@ export async function convertMedia(
   progressCb = onProgress;
   const ff = await getFFmpeg();
   const input = `input.${kind}`;
-  const isAudio = kind === 'wav' || kind === 'aac';
+  const isAudio = kind === 'wav' || kind === 'aac' || kind === 'm4a';
   const output = isAudio ? 'output.mp3' : 'output.mp4';
   // Deletes must run while the worker is still alive, so remember the
   // failure, clean up in `finally`, then terminate the wedged instance.

@@ -2,6 +2,7 @@ import { convertImage } from './lib/images';
 import { convertMedia } from './lib/media';
 import { convertOfficeToPdf } from './lib/office';
 import { convertAiToPdf, convertAiToPng, convertPsToPdf, convertPsdToPdf, convertPsdToPng } from './lib/ps';
+import { convertRawToPng } from './lib/raw';
 import type { DownloadConfig } from './lib/extractor';
 import type { RunFn } from './lib/types';
 
@@ -67,6 +68,16 @@ export const tools: Tool[] = [
     run: imageRun('png'),
   },
   {
+    id: 'raw-to-png',
+    label: 'RAW to PNG',
+    category: 'Photos',
+    from: 'RAW',
+    to: 'PNG',
+    accept: '.cr2,.cr3,.nef,.arw,.dng,.orf,.rw2,.raf,.pef,.srw,.mrw,.iiq,.3fr,.fff,.x3f',
+    note: 'Extracts the camera JPEG preview (browsers can\'t decode sensor RAW) and re-encodes it as PNG.',
+    run: convertRawToPng,
+  },
+  {
     id: 'gif-to-mp4',
     label: 'GIF to MP4',
     category: 'Video',
@@ -115,6 +126,16 @@ export const tools: Tool[] = [
     accept: '.aac',
     note: 'Audio re-encoded as VBR MP3 (~190 kbps). Engine downloads on first use.',
     run: (f, p) => convertMedia(f, 'aac', p),
+  },
+  {
+    id: 'm4a-to-mp3',
+    label: 'M4A to MP3',
+    category: 'Audio',
+    from: 'M4A',
+    to: 'MP3',
+    accept: '.m4a',
+    note: 'Audio re-encoded as VBR MP3 (~190 kbps). Engine downloads on first use.',
+    run: (f, p) => convertMedia(f, 'm4a', p),
   },
   {
     id: 'docx-to-pdf',

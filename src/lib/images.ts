@@ -1,4 +1,4 @@
-import { replaceExt } from './download';
+import { replaceExt } from './download.ts';
 import type { ConvertResult, ProgressFn } from './types';
 
 // Raster re-encode via canvas: JPEG<->PNG, WebP->PNG, etc.

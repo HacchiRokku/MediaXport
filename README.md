@@ -2,9 +2,9 @@
 
 Convert files locally in your browser — no uploads, no accounts.
 
-- **Photos:** JPEG → PNG, PNG → JPEG (quality slider), WebP → PNG, AVIF → PNG (canvas)
+- **Photos:** JPEG → PNG, PNG → JPEG (quality slider), WebP → PNG, AVIF → PNG, RAW → PNG (embedded JPEG preview extracted; browsers can't decode sensor RAW) (canvas)
 - **Video:** GIF → MP4, WebM → MP4 including AV1, MOV → MP4 (FFmpeg WASM, single-thread Project516 core with libdav1d)
-- **Audio:** WAV → MP3, AAC → MP3 (same FFmpeg WASM core)
+- **Audio:** WAV → MP3, AAC → MP3, M4A → MP3 (same FFmpeg WASM core)
 - **Office:** DOCX / XLSX / PPTX → PDF (pure-TS `reamkit`, self-hosted substitute fonts)
 - **Adobe:** PSD/PSB → PNG/PDF (flattened composite), AI/EPS → PNG/PDF and PS/EPS → PDF (Ghostscript WASM) as separate tools; cards are labelled with the Adobe app each format comes from
 - **Social downloads:** YouTube (MP4/MP3), Facebook, Instagram, X/Twitter, Reddit,
