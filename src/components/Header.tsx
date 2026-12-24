@@ -7,11 +7,11 @@ export function Header() {
         <a href="#top" className="font-bold tracking-tight text-white">
           MediaXport
         </a>
-        <nav className="flex items-center gap-4 text-[11px] uppercase tracking-[0.18em] text-zinc-300 sm:gap-6">
+        <nav className="flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-zinc-300 sm:gap-6">
           <a className="hover:text-white" href="#tools">Tools</a>
           <a className="hover:text-white" href="#convert">Convert</a>
           <a className="hover:text-white" href="#privacy">Privacy</a>
-          <a className="hover:text-white" href={SOURCE_URL ? `${SOURCE_URL}/blob/master/LICENSES.md` : '#licenses'}>Licenses</a>
+          <a className="hidden hover:text-white sm:inline" href={SOURCE_URL ? `${SOURCE_URL}/blob/master/LICENSES.md` : '#licenses'}>Licenses</a>
           <a
             className="hidden hover:text-white sm:inline"
             href={SOURCE_URL ?? '#source'}

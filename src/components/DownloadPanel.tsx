@@ -322,7 +322,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                   ) : (
                     <span className="px-2 text-center text-xs text-zinc-300">{item.kind}</span>
                   )}
-                  <label className="absolute right-2 top-2 flex items-center gap-1 rounded bg-black/70 px-1.5 py-1 text-xs text-white">
+                  <label className="absolute right-2 top-2 border border-zinc-800 bg-black p-1.5">
                     <input
                       type="checkbox"
                       checked={item.selected}
@@ -330,9 +330,14 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
                         setPreviewItems((prev) => prev.map((p, j) => (j === idx ? { ...p, selected: !p.selected } : p)))
                       }
                       aria-label={`Select ${item.name}`}
-                      className="h-4 w-4 accent-white"
+                      className="peer sr-only"
                     />
-                    <span aria-hidden="true">✓</span>
+                    <span
+                      aria-hidden="true"
+                      className="flex h-4 w-4 items-center justify-center border border-zinc-600 bg-zinc-950 text-[10px] font-bold leading-none text-transparent peer-checked:border-[#06A77D] peer-checked:bg-[#06A77D] peer-checked:text-black peer-focus-visible:ring-2 peer-focus-visible:ring-[#06A77D]"
+                    >
+                      ✓
+                    </span>
                   </label>
                 </div>
                 <p className="truncate px-2 py-1.5 text-xs font-bold text-white" title={item.name}>

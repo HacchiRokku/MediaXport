@@ -94,7 +94,7 @@ export function ToolPanel({ tool }: Props) {
       />
 
       {tool.id === 'png-to-jpeg' && (
-        <label className="mt-4 flex items-center gap-3 text-sm text-zinc-300">
+        <label className="mt-4 flex flex-wrap items-center gap-3 text-sm text-zinc-300">
           <span>JPEG quality</span>
           <input
             type="range"

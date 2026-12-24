@@ -25,6 +25,17 @@ const LICENSES: { name: string; license: string; href?: string }[] = [
   { name: 'Fonts: OpenMono, Carlito, Caladea, Arimo, Tinos', license: 'SIL OFL 1.1', href: '/fonts/openmono-OFL.txt' },
 ];
 
+// MXP watermark in Nothing dot-matrix lettering: a 5-row pixel font drawn
+// dot-by-dot (bright white dots, 1-dot strokes, 2-dot letter gaps).
+const MX_GLYPHS: Record<string, string[]> = {
+  M: ['10001', '11011', '10101', '10001', '10001'],
+  X: ['10001', '01010', '00100', '01010', '10001'],
+  P: ['11110', '10001', '11110', '10000', '10000'],
+  O: ['01110', '10001', '10001', '10001', '01110'],
+  R: ['11110', '10001', '11110', '10100', '10010'],
+  T: ['11111', '00100', '00100', '00100', '00100'],
+};
+
 export default function App() {
   const [selectedId, setSelectedId] = useState<string>(() =>
     resolveHashId(window.location.hash.replace('#', '')),
@@ -41,6 +52,16 @@ export default function App() {
   }, []);
 
   const [extInfo, setExtInfo] = useState<ExtInfo | null | undefined>(undefined);
+  const [extPromptDismissed, setExtPromptDismissed] = useState(false);
+
+  useEffect(() => {
+    if (extInfo !== null || extPromptDismissed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExtPromptDismissed(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [extInfo, extPromptDismissed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,16 +79,6 @@ export default function App() {
     };
   }, []);
 
-  // MXPORT watermark in Nothing dot-matrix lettering: a 5-row pixel font
-  // drawn dot-by-dot (bright white dots, 1-dot strokes, 2-dot letter gaps).
-  const MX_GLYPHS: Record<string, string[]> = {
-    M: ['10001', '11011', '10101', '10001', '10001'],
-    X: ['10001', '01010', '00100', '01010', '10001'],
-    P: ['11110', '10001', '11110', '10000', '10000'],
-    O: ['01110', '10001', '10001', '10001', '01110'],
-    R: ['11110', '10001', '11110', '10100', '10010'],
-    T: ['11111', '00100', '00100', '00100', '00100'],
-  };
   const mxCanvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = mxCanvasRef.current;
@@ -89,7 +100,7 @@ export default function App() {
       // .dot-grid period, and the word origin snaps to the nearest lattice
       // dot center (page coords 7+14k), so letter dots continue the bg grid.
       const pitch = w >= 640 ? 14 : 7;
-      const totalW = 40 * pitch;
+      const totalW = 19 * pitch;
       const wordH = 5 * pitch;
       const rect = section.getBoundingClientRect();
       const pageX = rect.left + window.scrollX;
@@ -100,7 +111,7 @@ export default function App() {
       const cy = pageY + (h1 ? h1.offsetTop + h1.clientHeight / 2 : 80);
       const y0 = snap(cy - wordH / 2) - pageY;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-      'MXPORT'.split('').forEach((ch, li) => {
+      'MXP'.split('').forEach((ch, li) => {
         const glyph = MX_GLYPHS[ch];
         if (!glyph) return;
         glyph.forEach((row, ry) => {
@@ -165,8 +176,8 @@ export default function App() {
         </section>
 
         <section id="tools" className="scroll-mt-20 py-10">
-          <h2 className="text-xl font-bold text-white">
-            <span className="mr-2.5 inline-block h-2 w-2 bg-[#06A77D]" aria-hidden="true" />
+          <h2 className="flex items-center gap-2.5 text-xl font-bold text-white">
+            <span className="h-2 w-2 shrink-0 bg-[#06A77D]" aria-hidden="true" />
             ./tools
           </h2>
           {GROUP_ORDER.map((group, gi) => {
@@ -196,13 +207,10 @@ export default function App() {
                             : 'border-zinc-800 bg-zinc-950 hover:border-zinc-500'
                         }`}
                       >
-                        <span className="flex items-center justify-between text-xs text-zinc-300">
-                          <span className="font-bold uppercase tracking-[0.18em] text-zinc-200">{tool.app ?? ''}</span>
-                          <span>
-                            {tool.from} → {tool.to}
-                          </span>
-                        </span>
-                        <span className="mt-2 block font-bold text-white">{tool.label}</span>
+                        {tool.app && (
+                          <span className="block text-xs font-bold uppercase tracking-[0.18em] text-zinc-200">{tool.app}</span>
+                        )}
+                        <span className={`block font-bold text-white ${tool.app ? 'mt-2' : ''}`}>{tool.label}</span>
                         <span className="mt-1 block text-sm leading-relaxed text-zinc-300">{tool.note}</span>
                       </button>
                     );
@@ -214,9 +222,9 @@ export default function App() {
         </section>
 
         <section id="convert" className="scroll-mt-20 border-t border-zinc-600 py-10">
-          <h2 className="text-xl font-bold text-white">
-            <span className="mr-2.5 inline-block h-2 w-2 bg-[#06A77D]" aria-hidden="true" />
-            ./{selected.id} <span className="font-normal text-zinc-300">— {selected.label}</span>
+          <h2 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-bold text-white">
+            <span className="h-2 w-2 shrink-0 bg-[#06A77D]" aria-hidden="true" />
+            <span>./{selected.id}</span> <span className="font-normal text-zinc-300">— {selected.label}</span>
           </h2>
           <div className="mt-4">
             {selected.download ? (
@@ -228,8 +236,8 @@ export default function App() {
         </section>
 
         <section id="privacy" className="scroll-mt-20 border-t border-zinc-600 py-10">
-          <h2 className="text-xl font-bold text-white">
-            <span className="mr-2.5 inline-block h-2 w-2 bg-[#06A77D]" aria-hidden="true" />
+          <h2 className="flex items-center gap-2.5 text-xl font-bold text-white">
+            <span className="h-2 w-2 shrink-0 bg-[#06A77D]" aria-hidden="true" />
             ./privacy
           </h2>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -286,7 +294,7 @@ export default function App() {
           </div>
           <div id="licenses" className="scroll-mt-24">
             <p className="mt-6 text-xs uppercase tracking-[0.18em] text-zinc-300">
-              Major licenses — full citations in LICENSES.md
+              Major licenses — full citations in Github
             </p>
             <ul className="mt-3 divide-y divide-zinc-800 border border-zinc-800 bg-zinc-950">
               {LICENSES.map((row) => (
@@ -311,6 +319,58 @@ export default function App() {
         </div>
       </footer>
 
+      {extInfo === null && !extPromptDismissed && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setExtPromptDismissed(true)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ext-prompt-title"
+            className="tech-corners relative w-full max-w-md border border-zinc-600 bg-black p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setExtPromptDismissed(true)}
+              className="absolute right-3 top-3 px-1 text-lg leading-none text-zinc-400 hover:text-white"
+            >
+              ×
+            </button>
+            <h2 id="ext-prompt-title" className="flex items-center gap-2.5 text-lg font-bold text-white">
+              <span className="h-2 w-2 shrink-0 bg-[#06A77D]" aria-hidden="true" />
+              Extension required
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-zinc-300">
+              The download tools run entirely in your browser through the MediaXport extension —
+              extraction uses your own logged-in sessions and nothing passes through a server.
+              Install the extension to use YouTube, Reddit, Facebook, Instagram, Threads, TikTok
+              and Pixiv downloads. Converter tools work without it, and X/Twitter works
+              extension-free.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <a
+                href="https://github.com/HacchiRokku/MediaXport/releases"
+                target="_blank"
+                rel="noreferrer"
+                className="bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-[0.18em] text-black hover:bg-zinc-200"
+              >
+                Get the extension ↗
+              </a>
+              <button
+                type="button"
+                onClick={() => setExtPromptDismissed(true)}
+                className="border border-zinc-700 px-4 py-2.5 text-xs font-bold uppercase tracking-[0.18em] text-zinc-300 hover:border-white hover:text-white"
+              >
+                Not now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="h-8" aria-hidden="true" />
       <div className="fixed inset-x-0 bottom-0 z-20 grid h-8 grid-cols-[1fr_auto_1fr] items-center border-t border-zinc-600 bg-black px-4 text-[10px] uppercase tracking-[0.18em] text-zinc-400">
         <span className="justify-self-start text-zinc-300">MediaXport</span>
@@ -327,11 +387,16 @@ export default function App() {
             }`}
           />
           <span className={extInfo ? 'text-zinc-200' : extInfo === null ? 'text-red-300' : 'text-zinc-300'}>
-            {extInfo
-              ? `Extension detected · ${extInfo.build} build`
-              : extInfo === null
-                ? 'Extension not installed'
-                : 'Checking for extension…'}
+            <span className="hidden sm:inline">
+              {extInfo
+                ? `Extension detected · ${extInfo.build} build`
+                : extInfo === null
+                  ? 'Extension not installed'
+                  : 'Checking for extension…'}
+            </span>
+            <span className="sm:hidden">
+              {extInfo ? `Connected · ${extInfo.build}` : extInfo === null ? 'Not installed' : 'Checking…'}
+            </span>
           </span>
         </span>
       </div>
