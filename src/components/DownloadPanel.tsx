@@ -216,12 +216,12 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
           onChange={(e) => setUrl(e.target.value)}
           placeholder={`Paste a ${config.site} post link`}
           disabled={busy}
-          className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-300 focus:border-white focus:outline-none disabled:opacity-50"
+          className="min-w-0 flex-1 border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-white placeholder:text-zinc-300 focus:border-white focus:outline-none disabled:bg-zinc-900 disabled:text-zinc-400"
         />
         <button
           type="submit"
           disabled={busy}
-          className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+          className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed"
         >
           {busy ? 'Working…' : buttonLabel}
         </button>
@@ -274,7 +274,7 @@ export function DownloadPanel({ config, extInfo: extInfoProp }: Props) {
               type="button"
               disabled={selectedCount === 0}
               onClick={() => void downloadSelected()}
-              className="bg-white px-4 py-2 text-sm font-bold text-black hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+              className="bg-white px-4 py-2 text-sm font-bold text-black hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed"
             >
               Download selected ({selectedCount} of {previewItems.length})
             </button>
