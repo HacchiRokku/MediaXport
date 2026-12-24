@@ -112,7 +112,7 @@ export function ToolPanel({ tool }: Props) {
       )}
 
       {queue.length > 0 && (
-        <ul className="mt-4 divide-y divide-zinc-800 border border-zinc-800">
+        <ul className="mt-4 divide-y divide-zinc-800 border border-zinc-800 bg-zinc-950">
           {queue.map((q) => (
             <li key={q.id} className="flex items-center justify-between px-3 py-2 text-sm">
               <span className="truncate text-zinc-200">
@@ -166,7 +166,7 @@ export function ToolPanel({ tool }: Props) {
           type="button"
           disabled={running || queue.length === 0}
           onClick={convertAll}
-          className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+          className="bg-white px-5 py-2.5 font-bold text-black hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed"
         >
           {running ? 'Converting…' : `Convert to ${tool.to}`}
         </button>
@@ -178,12 +178,11 @@ export function ToolPanel({ tool }: Props) {
               setQueue([]);
               setErrors([]);
             }}
-            className="border border-zinc-700 px-4 py-2.5 text-zinc-300 hover:border-zinc-500 hover:text-white"
+            className="border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-zinc-300 hover:border-zinc-500 hover:text-white"
           >
             Clear
           </button>
         )}
-        <span className="text-sm text-zinc-300">No uploads — conversion happens in this tab.</span>
       </div>
 
       {results.length > 0 && (
